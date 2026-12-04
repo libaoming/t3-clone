@@ -1,9 +1,16 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain } from "electron";
 
 const WEB_URL = process.env.T3_CLONE_WEB_URL ?? "http://127.0.0.1:5173";
 
 function createMainWindow(): BrowserWindow {
+  // 使用 app.getAppPath() 而不是 __dirname，避免打包工具把 __dirname 内联成源码路径
+  const preloadPath = path.join(app.getAppPath(), "dist", "preload.cjs");
+  if (!existsSync(preloadPath)) {
+    console.error(`[desktop] Preload script missing: ${preloadPath}`);
+  }
+
   const win = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -13,7 +20,7 @@ function createMainWindow(): BrowserWindow {
     backgroundColor: "#09090b",
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
     webPreferences: {
-      preload: path.join(__dirname, "preload.cjs"),
+      preload: preloadPath,
       // 安全三件套：关闭 Node 集成 + 开启上下文隔离 + 开启沙箱
       nodeIntegration: false,
       contextIsolation: true,

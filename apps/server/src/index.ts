@@ -1,25 +1,18 @@
-import { randomUUID } from "node:crypto";
-import { statSync } from "node:fs";
 import http from "node:http";
-import path from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import type {
   ClientMessage,
-  ProjectSummary,
   ServerHealth,
   ServerMessage,
 } from "@t3-clone/shared";
+import { Store } from "./db";
 
 const PORT = Number(process.env.T3_CLONE_PORT ?? 4310);
 const HOST = process.env.T3_CLONE_HOST ?? "127.0.0.1";
-const SERVER_VERSION = "0.1.0-m1";
+const SERVER_VERSION = "0.2.0-m2";
 const startedAt = Date.now();
 
-/**
- * M1 先用内存数组暂存项目列表，方便聚焦前后端通信与桌面壳；
- * M2 我们会把它替换为 SQLite 持久化存储。
- */
-const projects: ProjectSummary[] = [];
+const store = new Store();
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown) {
   res.writeHead(status, {
@@ -42,6 +35,9 @@ const server = http.createServer((req, res) => {
       version: SERVER_VERSION,
       uptimeMs: Date.now() - startedAt,
       cwd: process.cwd(),
+      dbPath: store.dbPath,
+      projectCount: store.listProjects().length,
+      threadCount: store.listThreads().length,
       connectedClients: wss.clients.size,
     };
     sendJson(res, 200, health);
@@ -51,10 +47,6 @@ const server = http.createServer((req, res) => {
   sendJson(res, 404, { error: "Not found" });
 });
 
-/**
- * WebSocket 服务挂载在同一个 HTTP Server 上（路径 /ws）。
- * 这样 HTTP REST 和实时事件流共享同一个本地端口，部署和桌面托管都很简洁。
- */
 const wss = new WebSocketServer({ server, path: "/ws" });
 
 function broadcast(message: ServerMessage) {
@@ -63,42 +55,17 @@ function broadcast(message: ServerMessage) {
   }
 }
 
-function registerProject(rawPath: string): ProjectSummary {
-  const resolved = path.resolve(rawPath.trim());
-  let stats;
-  try {
-    stats = statSync(resolved);
-  } catch {
-    throw new Error(`目录不存在: ${resolved}`);
-  }
-  if (!stats.isDirectory()) {
-    throw new Error(`目标不是文件夹: ${resolved}`);
-  }
-
-  const existing = projects.find((item) => item.path === resolved);
-  if (existing) {
-    return existing;
-  }
-
-  const project: ProjectSummary = {
-    id: randomUUID(),
-    name: path.basename(resolved) || resolved,
-    path: resolved,
-    addedAt: new Date().toISOString(),
-  };
-  projects.unshift(project);
-  return project;
-}
-
 wss.on("connection", (ws) => {
   console.log(`[server] client connected (total: ${wss.clients.size})`);
 
-  // 刚连上时，服务端主动下发一份欢迎信息 + 当前状态快照
+  // 连接建立时下发 SQLite 中的项目和线程快照
   sendWs(ws, {
     type: "welcome",
     serverVersion: SERVER_VERSION,
     connectedAt: new Date().toISOString(),
-    projects,
+    dbPath: store.dbPath,
+    projects: store.listProjects(),
+    threads: store.listThreads(),
   });
 
   ws.on("message", (raw) => {
@@ -110,33 +77,81 @@ wss.on("connection", (ws) => {
       return;
     }
 
-    switch (command.type) {
-      case "ping": {
-        sendWs(ws, {
-          type: "pong",
-          sentAt: command.sentAt,
-          serverTime: Date.now(),
-        });
-        break;
-      }
-
-      case "project.register": {
-        try {
-          const project = registerProject(command.path);
-          // 广播给所有已连接窗口，实现多端/多窗口状态同步
-          broadcast({ type: "project.registered", project });
-        } catch (err) {
+    try {
+      switch (command.type) {
+        case "ping": {
           sendWs(ws, {
-            type: "error",
-            message: err instanceof Error ? err.message : "注册项目失败",
+            type: "pong",
+            sentAt: command.sentAt,
+            serverTime: Date.now(),
           });
+          break;
         }
-        break;
-      }
 
-      default: {
-        sendWs(ws, { type: "error", message: "未知命令类型" });
+        case "project.register": {
+          const project = store.registerProject(command.path);
+          broadcast({ type: "project.registered", project });
+          break;
+        }
+
+        case "project.delete": {
+          const deleted = store.deleteProject(command.projectId);
+          if (deleted) {
+            broadcast({ type: "project.deleted", projectId: command.projectId });
+          }
+          break;
+        }
+
+        case "thread.create": {
+          const thread = store.createThread(command.projectId, command.title);
+          broadcast({ type: "thread.created", thread });
+          break;
+        }
+
+        case "thread.rename": {
+          const thread = store.renameThread(command.threadId, command.title);
+          broadcast({ type: "thread.updated", thread });
+          break;
+        }
+
+        case "thread.delete": {
+          const deleted = store.deleteThread(command.threadId);
+          if (deleted) {
+            broadcast({ type: "thread.deleted", threadId: command.threadId });
+          }
+          break;
+        }
+
+        case "thread.loadMessages": {
+          const messages = store.listMessages(command.threadId);
+          sendWs(ws, {
+            type: "thread.messages",
+            threadId: command.threadId,
+            messages,
+          });
+          break;
+        }
+
+        case "message.send": {
+          const { message, thread } = store.appendMessage(
+            command.threadId,
+            "user",
+            command.content,
+          );
+          broadcast({ type: "message.created", message, thread });
+          // M3 预告：这里将会触发 ClaudeAdapter，把流式输出实时推送回前端
+          break;
+        }
+
+        default: {
+          sendWs(ws, { type: "error", message: "未知命令类型" });
+        }
       }
+    } catch (err) {
+      sendWs(ws, {
+        type: "error",
+        message: err instanceof Error ? err.message : "命令执行失败",
+      });
     }
   });
 
@@ -145,7 +160,16 @@ wss.on("connection", (ws) => {
   });
 });
 
+function shutdown() {
+  store.close();
+  server.close(() => process.exit(0));
+}
+
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
+
 server.listen(PORT, HOST, () => {
   console.log(`[server] T3-clone local server listening on http://${HOST}:${PORT}`);
   console.log(`[server] WebSocket endpoint ready at ws://${HOST}:${PORT}/ws`);
+  console.log(`[server] SQLite database: ${store.dbPath}`);
 });

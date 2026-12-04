@@ -31,7 +31,7 @@
 ## Build-in-Public Roadmap
 
 - [x] **M1: Monorepo Skeleton & Desktop Shell** — Bun workspace (`shared` / `server` / `web` / `desktop`), HTTP + WebSocket local server, Electron secure preload bridge (`contextIsolation` + `sandbox`), native directory picker, and live protocol wire log.
-- [ ] **M2: Data Model & SQLite Persistence** — `projects` / `threads` / `messages` schema with `bun:sqlite` (WAL mode), sidebar project-thread navigation, and persistent chat workbench.
+- [x] **M2: Data Model & SQLite Persistence** — `projects` / `threads` / `messages` schema with `bun:sqlite` (WAL mode), sidebar project-thread navigation, and persistent chat workbench.
 - [ ] **M3: Coding Agent Integration** — Normalized event stream adapter connected to local `claude` CLI (`stream-json`), streaming text & tool call cards, and turn cancellation.
 - [ ] **M4: Git Worktree Isolation & Diff Panel** — Per-thread isolated `git worktree` creation, branch management, and live workspace diff review.
 - [ ] **M5: Multi-Thread Concurrency & Approval State Machine** — Concurrent agent execution, thread lifecycle states, and human-in-the-loop tool approvals.
