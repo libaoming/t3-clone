@@ -1,0 +1,19 @@
+{
+  "name": "@t3-clone/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "main": "./dist/main.cjs",
+  "scripts": {
+    "build": "bun build src/main.ts --outfile dist/main.cjs --target node --format cjs --external electron && bun build src/preload.ts --outfile dist/preload.cjs --target node --format cjs --external electron",
+    "dev": "bun run build && env -u ELECTRON_RUN_AS_NODE bun ./node_modules/electron/cli.js .",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@t3-clone/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "electron": "^35.2.1",
+    "typescript": "^5.8.3"
+  }
+}

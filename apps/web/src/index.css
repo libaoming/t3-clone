@@ -1,0 +1,10 @@
+@import "tailwindcss";
+
+/* macOS Electron hiddenInset 标题栏可拖拽区域 */
+.titlebar-drag {
+  -webkit-app-region: drag;
+}
+
+.titlebar-no-drag {
+  -webkit-app-region: no-drag;
+}
