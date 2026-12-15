@@ -12,8 +12,17 @@ const BLOCK = /<!-- github:start -->[\s\S]*<!-- github:end -->/;
 
 const run = (cmd, args) =>
   execFileSync(cmd, args, { cwd: ROOT, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 }).trim();
-const ghList = (kind, fields) =>
-  JSON.parse(run("gh", [kind, "list", "-R", SLUG, "--state", "all", "--limit", "1000", "--json", fields]));
+// GitHub 接口偶尔断线，最多试 4 次
+const ghList = (kind, fields) => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return JSON.parse(run("gh", [kind, "list", "-R", SLUG, "--state", "all", "--limit", "1000", "--json", fields]));
+    } catch (error) {
+      if (attempt === 4) throw error;
+      Bun.sleepSync(attempt * 1000);
+    }
+  }
+};
 // 日期一律按东八区算
 const dayOf = (time) =>
   time ? new Date(Date.parse(time) + 8 * 3600_000).toISOString().slice(0, 10) : null;
@@ -42,7 +51,8 @@ const tasks = [
 
 const block = [
   "<!-- github:start -->",
-  "## GitHub 上的记录",
+  "<details>",
+  `<summary>GitHub 上的记录：${commits.length} 个提交，${tasks.length} 个任务</summary>`,
   "",
   "**提交**",
   "",
@@ -53,6 +63,8 @@ const block = [
   ...(tasks.length ? tasks : ["- 无"]),
   "",
   `[当天的全部提交](${REPO}/commits/main/?since=${day}&until=${day})`,
+  "",
+  "</details>",
   "<!-- github:end -->",
 ].join("\n");
 
@@ -65,20 +77,22 @@ if (!BLOCK.test(before)) {
 }
 writeFileSync(file, before.replace(BLOCK, () => block));
 
-// 目录页：标题取每篇第一行，摘要取第一段引用
+// 目录页：标题取每篇第一行，摘要取第一段引用，封面取第一张图
 const days = readdirSync(DIR).filter((name) => /^\d{4}-\d{2}-\d{2}\.md$/.test(name)).sort();
-const rows = days.map((name, index) => {
+const rows = days.map((name) => {
   const text = readFileSync(join(DIR, name), "utf8");
   const title = text.match(/^# \S+ · (.+)$/m)?.[1] ?? "无标题";
   const summary = text.match(/^> (.+)$/m)?.[1] ?? "";
-  return `| ${String(index + 1).padStart(2, "0")} | ${name.slice(0, 10)} | [${title}](${name}) | ${summary} |`;
+  const cover = text.match(/!\[[^\]]*\]\(([^)]+)\)/)?.[1];
+  const image = cover ? `<a href="${name}"><img src="${cover}" width="360" alt="${title}"></a>` : "";
+  return `| ${image} | **[${title}](${name})**<br>${name.slice(0, 10)}<br><br>${summary} |`;
 });
 const index = join(DIR, "README.md");
 const indexText = readFileSync(index, "utf8");
 writeFileSync(
   index,
   indexText.replace(/<!-- list:start -->[\s\S]*<!-- list:end -->/, () =>
-    ["<!-- list:start -->", "| # | 日期 | 标题 | 一句话 |", "|---|---|---|---|", ...rows.reverse(), "<!-- list:end -->"].join("\n"),
+    ["<!-- list:start -->", "| 画面 | 做了什么 |", "|---|---|", ...rows.reverse(), "<!-- list:end -->"].join("\n"),
   ),
 );
 
