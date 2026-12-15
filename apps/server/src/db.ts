@@ -5,6 +5,8 @@ import { mkdirSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type {
+  MessageBlock,
+  MessageMeta,
   MessageRole,
   ProjectSummary,
   ThreadMessage,
@@ -25,6 +27,8 @@ interface ThreadRow {
   title: string;
   status: ThreadStatus;
   branch: string | null;
+  session_id: string | null;
+  model: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -34,10 +38,21 @@ interface MessageRow {
   thread_id: string;
   role: MessageRole;
   content: string;
+  blocks_json: string | null;
+  meta_json: string | null;
   created_at: string;
 }
 
 const DEFAULT_THREAD_TITLE = "New Thread";
+
+function parseJson<T>(raw: string | null): T | undefined {
+  if (!raw) return undefined;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return undefined;
+  }
+}
 
 function mapProject(row: ProjectRow): ProjectSummary {
   return {
@@ -55,6 +70,8 @@ function mapThread(row: ThreadRow): ThreadSummary {
     title: row.title,
     status: row.status,
     branch: row.branch,
+    sessionId: row.session_id,
+    model: row.model,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -66,11 +83,12 @@ function mapMessage(row: MessageRow): ThreadMessage {
     threadId: row.thread_id,
     role: row.role,
     content: row.content,
+    blocks: parseJson<MessageBlock[]>(row.blocks_json),
+    meta: parseJson<MessageMeta>(row.meta_json),
     createdAt: row.created_at,
   };
 }
 
-/** 轻量探测项目目录当前的 Git 分支名，非 Git 目录时安全返回 null */
 function detectGitBranch(dirPath: string): string | null {
   try {
     const out = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
@@ -85,7 +103,6 @@ function detectGitBranch(dirPath: string): string | null {
   }
 }
 
-/** 从首条用户消息自动提炼一个简洁的线程标题 */
 function deriveThreadTitle(content: string): string {
   const firstLine = content
     .split(/\r?\n/)
@@ -108,7 +125,6 @@ export class Store {
     mkdirSync(path.dirname(this.dbPath), { recursive: true });
     this.db = new Database(this.dbPath, { create: true });
 
-    // WAL 模式允许读写并发，foreign_keys 开启外键级联删除（删项目时自动删其线程和消息）
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA foreign_keys = ON;
@@ -126,6 +142,8 @@ export class Store {
         title TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT 'idle',
         branch TEXT,
+        session_id TEXT,
+        model TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
@@ -135,6 +153,8 @@ export class Store {
         thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
         role TEXT NOT NULL,
         content TEXT NOT NULL,
+        blocks_json TEXT,
+        meta_json TEXT,
         created_at TEXT NOT NULL
       );
 
@@ -144,6 +164,24 @@ export class Store {
       CREATE INDEX IF NOT EXISTS idx_messages_thread_created
         ON messages(thread_id, created_at ASC);
     `);
+
+    // 增量无损迁移：兼容从 M2 升级上来的本地 data.db
+    this.ensureColumn("threads", "session_id", "TEXT");
+    this.ensureColumn("threads", "model", "TEXT");
+    this.ensureColumn("messages", "blocks_json", "TEXT");
+    this.ensureColumn("messages", "meta_json", "TEXT");
+
+    // 服务端重启兜底：如果上次异常退出导致某些线程停在 running，启动时归位为 idle
+    this.db.exec("UPDATE threads SET status = 'idle' WHERE status = 'running'");
+  }
+
+  private ensureColumn(table: string, column: string, definition: string) {
+    const cols = this.db
+      .query<{ name: string }, []>(`PRAGMA table_info(${table})`)
+      .all();
+    if (!cols.some((c) => c.name === column)) {
+      this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
   }
 
   close() {
@@ -215,16 +253,28 @@ export class Store {
   listThreads(): ThreadSummary[] {
     const rows = this.db
       .query<ThreadRow, []>(
-        "SELECT id, project_id, title, status, branch, created_at, updated_at FROM threads ORDER BY updated_at DESC",
+        `SELECT id, project_id, title, status, branch, session_id, model, created_at, updated_at
+         FROM threads ORDER BY updated_at DESC`,
       )
       .all();
+    return rows.map(mapThread);
+  }
+
+  listThreadsByProject(projectId: string): ThreadSummary[] {
+    const rows = this.db
+      .query<ThreadRow, [string]>(
+        `SELECT id, project_id, title, status, branch, session_id, model, created_at, updated_at
+         FROM threads WHERE project_id = ? ORDER BY updated_at DESC`,
+      )
+      .all(projectId);
     return rows.map(mapThread);
   }
 
   getThread(threadId: string): ThreadSummary | null {
     const row = this.db
       .query<ThreadRow, [string]>(
-        "SELECT id, project_id, title, status, branch, created_at, updated_at FROM threads WHERE id = ?",
+        `SELECT id, project_id, title, status, branch, session_id, model, created_at, updated_at
+         FROM threads WHERE id = ?`,
       )
       .get(threadId);
     return row ? mapThread(row) : null;
@@ -246,14 +296,16 @@ export class Store {
       title,
       status: "idle",
       branch,
+      sessionId: null,
+      model: null,
       createdAt: now,
       updatedAt: now,
     };
 
     this.db
       .query(
-        `INSERT INTO threads (id, project_id, title, status, branch, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO threads (id, project_id, title, status, branch, session_id, model, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         thread.id,
@@ -261,6 +313,8 @@ export class Store {
         thread.title,
         thread.status,
         thread.branch,
+        thread.sessionId,
+        thread.model,
         thread.createdAt,
         thread.updatedAt,
       );
@@ -286,6 +340,39 @@ export class Store {
     return { ...existing, title, updatedAt: now };
   }
 
+  updateThreadRuntime(
+    threadId: string,
+    patch: {
+      status?: ThreadStatus;
+      sessionId?: string | null;
+      model?: string | null;
+    },
+  ): ThreadSummary {
+    const existing = this.getThread(threadId);
+    if (!existing) {
+      throw new Error(`线程不存在: ${threadId}`);
+    }
+
+    const next: ThreadSummary = {
+      ...existing,
+      status: patch.status ?? existing.status,
+      sessionId:
+        patch.sessionId !== undefined ? patch.sessionId : existing.sessionId,
+      model: patch.model !== undefined ? patch.model : existing.model,
+      updatedAt: new Date().toISOString(),
+    };
+
+    this.db
+      .query(
+        `UPDATE threads
+         SET status = ?, session_id = ?, model = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(next.status, next.sessionId, next.model, next.updatedAt, threadId);
+
+    return next;
+  }
+
   deleteThread(threadId: string): boolean {
     const result = this.db
       .query("DELETE FROM threads WHERE id = ?")
@@ -296,23 +383,26 @@ export class Store {
   listMessages(threadId: string): ThreadMessage[] {
     const rows = this.db
       .query<MessageRow, [string]>(
-        "SELECT id, thread_id, role, content, created_at FROM messages WHERE thread_id = ? ORDER BY created_at ASC, rowid ASC",
+        `SELECT id, thread_id, role, content, blocks_json, meta_json, created_at
+         FROM messages WHERE thread_id = ? ORDER BY created_at ASC, rowid ASC`,
       )
       .all(threadId);
     return rows.map(mapMessage);
   }
 
-  /**
-   * 写入一条消息并同步更新所属线程的 updatedAt（如果是默认标题且为用户首条消息，自动提炼标题）。
-   * 整个过程包在 SQLite 事务中，保证原子性。
-   */
   appendMessage(
     threadId: string,
     role: MessageRole,
     rawContent: string,
+    options?: {
+      id?: string;
+      blocks?: MessageBlock[];
+      meta?: MessageMeta;
+    },
   ): { message: ThreadMessage; thread: ThreadSummary } {
     const content = rawContent.trim();
-    if (!content) {
+    const hasBlocks = Boolean(options?.blocks && options.blocks.length > 0);
+    if (!content && !hasBlocks) {
       throw new Error("消息内容不能为空");
     }
 
@@ -324,22 +414,27 @@ export class Store {
 
       const now = new Date().toISOString();
       const message: ThreadMessage = {
-        id: randomUUID(),
+        id: options?.id ?? randomUUID(),
         threadId,
         role,
         content,
+        blocks: options?.blocks,
+        meta: options?.meta,
         createdAt: now,
       };
 
       this.db
         .query(
-          "INSERT INTO messages (id, thread_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)",
+          `INSERT INTO messages (id, thread_id, role, content, blocks_json, meta_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           message.id,
           message.threadId,
           message.role,
           message.content,
+          message.blocks ? JSON.stringify(message.blocks) : null,
+          message.meta ? JSON.stringify(message.meta) : null,
           message.createdAt,
         );
 

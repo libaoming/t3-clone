@@ -2,18 +2,64 @@ import { useEffect, useRef, useState } from "react";
 import { Monitor, PanelRight } from "lucide-react";
 import type {
   ClientMessage,
+  MessageBlock,
+  PermissionMode,
   ProjectSummary,
   ServerMessage,
   ThreadMessage,
   ThreadSummary,
+  ToolCallBlock,
 } from "@t3-clone/shared";
 import { InspectorPanel, type WireLogEntry } from "./components/InspectorPanel";
 import { Sidebar } from "./components/Sidebar";
-import { ThreadView } from "./components/ThreadView";
+import { ThreadView, type StreamingTurnState } from "./components/ThreadView";
 
 const WS_URL = import.meta.env.VITE_SERVER_WS_URL ?? "ws://127.0.0.1:4310/ws";
 
 type ConnectionStatus = "connecting" | "connected" | "disconnected";
+
+function applyDeltaBlock(
+  blocks: MessageBlock[],
+  kind: "thinking" | "text",
+  delta: string,
+): MessageBlock[] {
+  const next = [...blocks];
+  const last = next[next.length - 1];
+  if (last && last.type === kind) {
+    next[next.length - 1] = { ...last, text: last.text + delta };
+  } else {
+    next.push({ type: kind, text: delta });
+  }
+  return next;
+}
+
+function upsertToolBlock(
+  blocks: MessageBlock[],
+  toolCall: ToolCallBlock,
+): MessageBlock[] {
+  const idx = blocks.findIndex(
+    (b) => b.type === "tool_call" && b.id === toolCall.id,
+  );
+  if (idx === -1) {
+    return [...blocks, toolCall];
+  }
+  const next = [...blocks];
+  next[idx] = toolCall;
+  return next;
+}
+
+function applyToolResultBlock(
+  blocks: MessageBlock[],
+  toolUseId: string,
+  output: string,
+  isError: boolean,
+): MessageBlock[] {
+  return blocks.map((b) =>
+    b.type === "tool_call" && b.id === toolUseId
+      ? { ...b, output, isError, status: isError ? "error" : "done" }
+      : b,
+  );
+}
 
 export function App() {
   const wsRef = useRef<WebSocket | null>(null);
@@ -27,6 +73,9 @@ export function App() {
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [messagesByThread, setMessagesByThread] = useState<
     Record<string, ThreadMessage[]>
+  >({});
+  const [streamingByThread, setStreamingByThread] = useState<
+    Record<string, StreamingTurnState>
   >({});
 
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
@@ -49,7 +98,7 @@ export function App() {
       timestamp: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
       payload,
     };
-    setWireLogs((prev) => [entry, ...prev].slice(0, 40));
+    setWireLogs((prev) => [entry, ...prev].slice(0, 50));
   };
 
   const sendCommand = (command: ClientMessage) => {
@@ -146,6 +195,11 @@ export function App() {
                 delete next[msg.threadId];
                 return next;
               });
+              setStreamingByThread((prev) => {
+                const next = { ...prev };
+                delete next[msg.threadId];
+                return next;
+              });
               setSelectedThreadId((curr) =>
                 curr === msg.threadId ? null : curr,
               );
@@ -174,6 +228,111 @@ export function App() {
               );
               break;
 
+            case "turn.started":
+              setThreads((prev) =>
+                prev.map((t) => (t.id === msg.thread.id ? msg.thread : t)),
+              );
+              setStreamingByThread((prev) => ({
+                ...prev,
+                [msg.threadId]: { messageId: msg.messageId, blocks: [] },
+              }));
+              break;
+
+            case "turn.delta":
+              setStreamingByThread((prev) => {
+                const curr = prev[msg.threadId] ?? {
+                  messageId: msg.messageId,
+                  blocks: [],
+                };
+                return {
+                  ...prev,
+                  [msg.threadId]: {
+                    ...curr,
+                    blocks: applyDeltaBlock(curr.blocks, msg.kind, msg.delta),
+                  },
+                };
+              });
+              break;
+
+            case "turn.tool_start":
+              setStreamingByThread((prev) => {
+                const curr = prev[msg.threadId] ?? {
+                  messageId: msg.messageId,
+                  blocks: [],
+                };
+                return {
+                  ...prev,
+                  [msg.threadId]: {
+                    ...curr,
+                    blocks: upsertToolBlock(curr.blocks, msg.toolCall),
+                  },
+                };
+              });
+              break;
+
+            case "turn.tool_result":
+              setStreamingByThread((prev) => {
+                const curr = prev[msg.threadId];
+                if (!curr) return prev;
+                return {
+                  ...prev,
+                  [msg.threadId]: {
+                    ...curr,
+                    blocks: applyToolResultBlock(
+                      curr.blocks,
+                      msg.toolUseId,
+                      msg.output,
+                      msg.isError,
+                    ),
+                  },
+                };
+              });
+              break;
+
+            case "turn.completed":
+              setStreamingByThread((prev) => {
+                const next = { ...prev };
+                delete next[msg.threadId];
+                return next;
+              });
+              setMessagesByThread((prev) => {
+                const existing = prev[msg.threadId] ?? [];
+                if (existing.some((m) => m.id === msg.message.id)) return prev;
+                return {
+                  ...prev,
+                  [msg.threadId]: [...existing, msg.message],
+                };
+              });
+              setThreads((prev) =>
+                prev
+                  .map((t) => (t.id === msg.thread.id ? msg.thread : t))
+                  .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+              );
+              break;
+
+            case "turn.error":
+              setStreamingByThread((prev) => {
+                const next = { ...prev };
+                delete next[msg.threadId];
+                return next;
+              });
+              if (msg.message) {
+                const savedMsg = msg.message;
+                setMessagesByThread((prev) => {
+                  const existing = prev[msg.threadId] ?? [];
+                  if (existing.some((m) => m.id === savedMsg.id)) return prev;
+                  return {
+                    ...prev,
+                    [msg.threadId]: [...existing, savedMsg],
+                  };
+                });
+              }
+              setThreads((prev) =>
+                prev.map((t) => (t.id === msg.thread.id ? msg.thread : t)),
+              );
+              setErrorBanner(msg.error);
+              break;
+
             case "error":
               setErrorBanner(msg.message);
               break;
@@ -200,14 +359,12 @@ export function App() {
     };
   }, []);
 
-  // 切换选中线程（或重连成功）时向服务端拉取该线程的历史消息
   useEffect(() => {
     if (status === "connected" && selectedThreadId) {
       sendCommand({ type: "thread.loadMessages", threadId: selectedThreadId });
     }
   }, [status, selectedThreadId]);
 
-  // 如果当前选中的线程因为所属项目被删而消失，同步清理选中态
   const selectedThread =
     threads.find((t) => t.id === selectedThreadId) ?? null;
   const selectedProject =
@@ -218,6 +375,9 @@ export function App() {
   const activeMessages = selectedThread
     ? (messagesByThread[selectedThread.id] ?? [])
     : [];
+  const activeStreamingTurn = selectedThread
+    ? (streamingByThread[selectedThread.id] ?? null)
+    : null;
 
   const handleAddProjectClick = async () => {
     if (!desktopBridge) return;
@@ -243,7 +403,7 @@ export function App() {
             T3 Clone
           </span>
           <span className="rounded-full border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-400">
-            M2 SQLite 工作台
+            M3 Claude Agent
           </span>
         </div>
 
@@ -288,8 +448,15 @@ export function App() {
       </header>
 
       {errorBanner && (
-        <div className="border-b border-rose-500/30 bg-rose-500/10 px-5 py-2 text-xs text-rose-300">
-          {errorBanner}
+        <div className="flex items-center justify-between border-b border-rose-500/30 bg-rose-500/10 px-5 py-2 text-xs text-rose-300">
+          <span className="truncate">{errorBanner}</span>
+          <button
+            type="button"
+            onClick={() => setErrorBanner(null)}
+            className="ml-3 shrink-0 rounded px-1.5 py-0.5 text-[11px] hover:bg-rose-500/20"
+          >
+            关闭
+          </button>
         </div>
       )}
 
@@ -333,12 +500,25 @@ export function App() {
           project={selectedProject}
           thread={selectedThread}
           messages={activeMessages}
+          streamingTurn={activeStreamingTurn}
           connected={status === "connected"}
           onCreateThread={(projectId) =>
             sendCommand({ type: "thread.create", projectId })
           }
-          onSendMessage={(threadId, content) =>
-            sendCommand({ type: "message.send", threadId, content })
+          onSendMessage={(
+            threadId: string,
+            content: string,
+            permissionMode: PermissionMode,
+          ) =>
+            sendCommand({
+              type: "message.send",
+              threadId,
+              content,
+              permissionMode,
+            })
+          }
+          onCancelTurn={(threadId) =>
+            sendCommand({ type: "turn.cancel", threadId })
           }
         />
 

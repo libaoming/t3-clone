@@ -132,6 +132,18 @@ export function InspectorPanel({
                   </dd>
                 </div>
                 <div>
+                  <dt className="text-zinc-500">Model</dt>
+                  <dd className="text-zinc-300">
+                    {selectedThread.model ?? "待首次执行探测"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-zinc-500">Claude Session (--resume)</dt>
+                  <dd className="break-all text-zinc-300">
+                    {selectedThread.sessionId ?? "尚未建立会话"}
+                  </dd>
+                </div>
+                <div>
                   <dt className="text-zinc-500">Updated</dt>
                   <dd className="text-zinc-300">
                     {new Date(selectedThread.updatedAt).toLocaleString("zh-CN")}

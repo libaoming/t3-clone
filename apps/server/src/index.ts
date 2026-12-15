@@ -5,19 +5,52 @@ import type {
   ServerHealth,
   ServerMessage,
 } from "@t3-clone/shared";
+import { AgentRunner } from "./agent/runner";
 import { Store } from "./db";
 
 const PORT = Number(process.env.T3_CLONE_PORT ?? 4310);
 const HOST = process.env.T3_CLONE_HOST ?? "127.0.0.1";
-const SERVER_VERSION = "0.2.0-m2";
+const SERVER_VERSION = "0.3.0-m3";
 const startedAt = Date.now();
+let shuttingDown = false;
+
+/**
+ * 允许访问本服务的网页来源。
+ * 浏览器不会阻止任意网页连接 127.0.0.1 的 WebSocket，必须由服务端校验 Origin，
+ * 否则用户打开的任何网站都能驱动本机 Agent 执行命令。
+ */
+const ALLOWED_ORIGINS = new Set(
+  (process.env.T3_CLONE_ALLOWED_ORIGINS ?? "http://127.0.0.1:5173,http://localhost:5173")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean),
+);
+
+/** 校验 Host，防止恶意域名重绑定到 127.0.0.1 后冒充同源 */
+const ALLOWED_HOSTS = new Set(
+  ["127.0.0.1", "localhost", HOST].map((host) => `${host}:${PORT}`),
+);
+
+/** 跨域请求和 WebSocket 握手一定带 Origin；不带的是本机程序或同源请求，由 Host 校验兜底 */
+function isAllowedOrigin(origin: string | undefined): boolean {
+  return origin === undefined || ALLOWED_ORIGINS.has(origin);
+}
 
 const store = new Store();
 
-function sendJson(res: http.ServerResponse, status: number, body: unknown) {
+function sendJson(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  status: number,
+  body: unknown,
+) {
+  const { origin } = req.headers;
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
-    "Access-Control-Allow-Origin": "*",
+    Vary: "Origin",
+    ...(origin && isAllowedOrigin(origin)
+      ? { "Access-Control-Allow-Origin": origin }
+      : {}),
   });
   res.end(JSON.stringify(body));
 }
@@ -28,7 +61,16 @@ function sendWs(ws: WebSocket, message: ServerMessage) {
   }
 }
 
+function isAllowedHost(host: string | undefined): boolean {
+  return host !== undefined && ALLOWED_HOSTS.has(host);
+}
+
 const server = http.createServer((req, res) => {
+  if (!isAllowedHost(req.headers.host)) {
+    sendJson(req, res, 403, { error: "Forbidden host" });
+    return;
+  }
+
   if (req.method === "GET" && req.url === "/api/health") {
     const health: ServerHealth = {
       ok: true,
@@ -38,16 +80,28 @@ const server = http.createServer((req, res) => {
       dbPath: store.dbPath,
       projectCount: store.listProjects().length,
       threadCount: store.listThreads().length,
+      activeRuns: runner.activeCount,
       connectedClients: wss.clients.size,
     };
-    sendJson(res, 200, health);
+    sendJson(req, res, 200, health);
     return;
   }
 
-  sendJson(res, 404, { error: "Not found" });
+  sendJson(req, res, 404, { error: "Not found" });
 });
 
-const wss = new WebSocketServer({ server, path: "/ws" });
+const wss = new WebSocketServer({
+  server,
+  path: "/ws",
+  verifyClient: ({ req }: { req: http.IncomingMessage }) => {
+    const { host, origin } = req.headers;
+    const allowed = isAllowedHost(host) && isAllowedOrigin(origin);
+    if (!allowed) {
+      console.warn(`[server] 拒绝连接: origin=${origin} host=${host}`);
+    }
+    return allowed;
+  },
+});
 
 function broadcast(message: ServerMessage) {
   for (const client of wss.clients) {
@@ -55,10 +109,11 @@ function broadcast(message: ServerMessage) {
   }
 }
 
+const runner = new AgentRunner(store, broadcast);
+
 wss.on("connection", (ws) => {
   console.log(`[server] client connected (total: ${wss.clients.size})`);
 
-  // 连接建立时下发 SQLite 中的项目和线程快照
   sendWs(ws, {
     type: "welcome",
     serverVersion: SERVER_VERSION,
@@ -69,6 +124,11 @@ wss.on("connection", (ws) => {
   });
 
   ws.on("message", (raw) => {
+    if (shuttingDown) {
+      sendWs(ws, { type: "error", message: "服务正在关闭" });
+      return;
+    }
+
     let command: ClientMessage;
     try {
       command = JSON.parse(raw.toString()) as ClientMessage;
@@ -95,6 +155,10 @@ wss.on("connection", (ws) => {
         }
 
         case "project.delete": {
+          // 删除项目前先中止该项目下正在运行的 Agent 进程
+          for (const thread of store.listThreadsByProject(command.projectId)) {
+            runner.cancelTurn(thread.id);
+          }
           const deleted = store.deleteProject(command.projectId);
           if (deleted) {
             broadcast({ type: "project.deleted", projectId: command.projectId });
@@ -115,6 +179,7 @@ wss.on("connection", (ws) => {
         }
 
         case "thread.delete": {
+          runner.cancelTurn(command.threadId);
           const deleted = store.deleteThread(command.threadId);
           if (deleted) {
             broadcast({ type: "thread.deleted", threadId: command.threadId });
@@ -133,13 +198,31 @@ wss.on("connection", (ws) => {
         }
 
         case "message.send": {
+          if (runner.isRunning(command.threadId)) {
+            sendWs(ws, {
+              type: "error",
+              message: "当前线程正在运行中，请先等待完成或点击停止",
+            });
+            break;
+          }
           const { message, thread } = store.appendMessage(
             command.threadId,
             "user",
             command.content,
           );
           broadcast({ type: "message.created", message, thread });
-          // M3 预告：这里将会触发 ClaudeAdapter，把流式输出实时推送回前端
+
+          // 启动本机 Claude Code CLI 流式执行
+          runner.startTurn({
+            threadId: command.threadId,
+            prompt: message.content,
+            permissionMode: command.permissionMode,
+          });
+          break;
+        }
+
+        case "turn.cancel": {
+          runner.cancelTurn(command.threadId);
           break;
         }
 
@@ -160,13 +243,19 @@ wss.on("connection", (ws) => {
   });
 });
 
-function shutdown() {
+/** 关停顺序：先等所有回合落盘，再关数据库 */
+async function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  server.close();
+  await runner.shutdown();
+  for (const client of wss.clients) client.terminate();
   store.close();
-  server.close(() => process.exit(0));
+  process.exit(0);
 }
 
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
+process.on("SIGINT", () => void shutdown());
+process.on("SIGTERM", () => void shutdown());
 
 server.listen(PORT, HOST, () => {
   console.log(`[server] T3-clone local server listening on http://${HOST}:${PORT}`);

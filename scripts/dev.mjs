@@ -42,7 +42,7 @@ function startProcess(label, command, args) {
   const child = spawn(command, args, {
     stdio: "inherit",
     env: buildCleanEnv(),
-    // 在 macOS/Linux 上创建独立进程组，退出时能连同子进程（如 vite / bun --watch）一起清理干净
+    // 在 macOS/Linux 上创建独立进程组，退出时能连同子进程（如 vite / server）一起清理干净
     detached: process.platform !== "win32",
   });
   children.push(child);

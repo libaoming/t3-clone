@@ -1,0 +1,178 @@
+import { Database } from "bun:sqlite";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { createServer } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import type { ClientMessage, ServerMessage } from "@t3-clone/shared";
+
+const SERVER_ENTRY = path.join(import.meta.dir, "../src/index.ts");
+const FAKE_CLAUDE = path.join(import.meta.dir, "fixtures/fake-claude.sh");
+const WEB_ORIGIN = "http://127.0.0.1:5173";
+
+const running: Bun.Subprocess[] = [];
+
+afterEach(() => {
+  for (const proc of running.splice(0)) proc.kill("SIGKILL");
+});
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as { port: number };
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+/** 从真实入口启动 server，使用临时数据库和假 claude */
+async function startServer() {
+  const port = await freePort();
+  const dir = mkdtempSync(path.join(os.tmpdir(), "t3-clone-test-"));
+  const dbPath = path.join(dir, "data.db");
+  const pidFile = path.join(dir, "pids.txt");
+  const proc = Bun.spawn([process.execPath, SERVER_ENTRY], {
+    env: {
+      ...process.env,
+      T3_CLONE_PORT: String(port),
+      T3_CLONE_DB_PATH: dbPath,
+      T3_CLONE_CLAUDE_BIN: FAKE_CLAUDE,
+      FAKE_CLAUDE_PIDS: pidFile,
+    },
+    stdout: "ignore",
+    stderr: "pipe",
+  });
+  running.push(proc);
+
+  const health = `http://127.0.0.1:${port}/api/health`;
+  for (let i = 0; i < 100; i++) {
+    const ready = await fetch(health).then((r) => r.ok, () => false);
+    if (ready) return { proc, port, dir, dbPath, pidFile, health };
+    await Bun.sleep(50);
+  }
+  throw new Error("server 未就绪");
+}
+
+function connect(port: number, origin?: string) {
+  return new WebSocket(`ws://127.0.0.1:${port}/ws`, {
+    headers: origin ? { Origin: origin } : {},
+  } as unknown as string[]);
+}
+
+function opens(ws: WebSocket): Promise<boolean> {
+  return new Promise((resolve) => {
+    ws.addEventListener("open", () => resolve(true));
+    ws.addEventListener("error", () => resolve(false));
+    ws.addEventListener("close", () => resolve(false));
+  });
+}
+
+describe("来源校验", () => {
+  test("拒绝外部网页的 WebSocket 连接", async () => {
+    const { port } = await startServer();
+    expect(await opens(connect(port, "https://evil.example"))).toBe(false);
+    expect(await opens(connect(port, "null"))).toBe(false);
+  });
+
+  test("放行工作台前端和不带 Origin 的本机程序", async () => {
+    const { port } = await startServer();
+    expect(await opens(connect(port, WEB_ORIGIN))).toBe(true);
+    expect(await opens(connect(port, "http://localhost:5173"))).toBe(true);
+    expect(await opens(connect(port))).toBe(true);
+  });
+
+  test("拒绝伪造 Host 的请求（DNS rebinding）", async () => {
+    const { port, health } = await startServer();
+    const res = await fetch(health, { headers: { Host: `evil.example:${port}` } });
+    expect(res.status).toBe(403);
+  });
+
+  test("health 接口不向外部网页开放跨域读取", async () => {
+    const { health } = await startServer();
+    const evil = await fetch(health, { headers: { Origin: "https://evil.example" } });
+    expect(evil.headers.get("access-control-allow-origin")).toBeNull();
+    const web = await fetch(health, { headers: { Origin: WEB_ORIGIN } });
+    expect(web.headers.get("access-control-allow-origin")).toBe(WEB_ORIGIN);
+  });
+});
+
+/** 走到回合进行中：假 claude 已输出文本，后代进程已启动 */
+async function startRunningTurn(server: Awaited<ReturnType<typeof startServer>>) {
+  const ws = connect(server.port, WEB_ORIGIN);
+  const send = (message: ClientMessage) => ws.send(JSON.stringify(message));
+  const threadId = await new Promise<string>((resolve, reject) => {
+    ws.addEventListener("error", () => reject(new Error("连接失败")));
+    ws.addEventListener("message", (event) => {
+      const message = JSON.parse(String(event.data)) as ServerMessage;
+      if (message.type === "welcome") send({ type: "project.register", path: server.dir });
+      if (message.type === "project.registered")
+        send({ type: "thread.create", projectId: message.project.id });
+      if (message.type === "thread.created")
+        send({ type: "message.send", threadId: message.thread.id, content: "hi" });
+      if (message.type === "turn.delta") resolve(message.threadId);
+      if (message.type === "error") reject(new Error(message.message));
+    });
+  });
+  const pids = readFileSync(server.pidFile, "utf8").trim().split("\n").map(Number);
+  expect(pids.filter(isAlive)).toHaveLength(2);
+  return { ws, send, threadId, pids };
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function waitUntilDead(pids: number[]) {
+  for (let i = 0; i < 20 && pids.some(isAlive); i++) await Bun.sleep(50);
+  return pids.filter(isAlive);
+}
+
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  test(`${signal} 关停：保存已有输出，不留后代进程`, async () => {
+    const server = await startServer();
+    const { pids } = await startRunningTurn(server);
+
+    const startedAt = Date.now();
+    server.proc.kill(signal);
+    const exitCode = await server.proc.exited;
+    const elapsed = Date.now() - startedAt;
+    const stderr = await new Response(server.proc.stderr as ReadableStream).text();
+
+    const db = new Database(server.dbPath);
+    const messages = db.query("SELECT role, content FROM messages ORDER BY rowid").all();
+    const thread = db.query("SELECT status FROM threads").get();
+    db.close();
+
+    expect(messages).toEqual([
+      { role: "user", content: "hi" },
+      { role: "assistant", content: "partial work" },
+    ]);
+    expect(thread).toEqual({ status: "idle" });
+    expect(await waitUntilDead(pids)).toEqual([]);
+    expect(stderr).toBe("");
+    expect(exitCode).toBe(0);
+    expect(elapsed).toBeLessThan(2000);
+  }, 15000);
+}
+
+test("点停止后回合及时结束，不留后代进程", async () => {
+  const server = await startServer();
+  const { ws, send, threadId, pids } = await startRunningTurn(server);
+  const completed = new Promise<boolean>((resolve) => {
+    ws.addEventListener("message", (event) => {
+      const message = JSON.parse(String(event.data)) as ServerMessage;
+      if (message.type === "turn.completed") resolve(message.message.meta?.cancelled === true);
+    });
+    setTimeout(() => resolve(false), 2000);
+  });
+  send({ type: "turn.cancel", threadId });
+  expect(await completed).toBe(true);
+  expect(await waitUntilDead(pids)).toEqual([]);
+}, 15000);
