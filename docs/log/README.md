@@ -2,10 +2,7 @@
 
 把 Claude Code、Codex、T3 Code、Orca 的功能都做一遍，干中学。
 
-```mermaid
-flowchart LR
-    A[我定标准] --> B[AI 写代码] --> C[另一个 AI 复审] --> D[我验收] --> E[推到 GitHub]
-```
+![我定标准，AI 写代码，另一个 AI 复审，我验收，推到 GitHub](images/workflow.webp)
 
 <!-- list:start -->
 | 画面 | 做了什么 |
