@@ -1,0 +1,2466 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280">
+<title>t3-clone · 2026-12-15 · 点了停止，它就得停</title>
+<style>
+  :root {
+    --bg: #F5F6F8;
+    --surface: #FFFFFF;
+    --ink: #18181B;
+    --ink-2: #52525B;
+    --ink-3: #71717A;
+    --border: #E5E7EB;
+    --accent: #4F46E5;
+    --accent-hover: #4338CA;
+    --accent-soft: #EEF2FF;
+    --accent-bd: #C7D2FE;
+    --accent-ink: #3730A3;
+    --accent-bar: #A5B4FC;
+    --red: #B91C1C;
+    --red-soft: #FEF2F2;
+    --red-bd: #FECACA;
+    --green: #047857;
+    --green-soft: #ECFDF5;
+    --green-bd: #A7F3D0;
+    --amber: #92400E;
+    --amber-soft: #FFFBEB;
+    --amber-bd: #FDE68A;
+    --return: #0284C7;
+    --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "SF Pro Text", "Helvetica Neue", sans-serif;
+    --mono: "SF Mono", Menlo, ui-monospace, monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    font-family: var(--font);
+    font-size: 13px;
+    background: var(--bg);
+    color: var(--ink);
+    display: flex;
+    flex-direction: column;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button {
+    font-family: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    border: 0;
+    background: none;
+    color: inherit;
+  }
+
+  input, textarea {
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--ink);
+  }
+
+  /* ===== Top Presentation Nav ===== */
+  .nav {
+    flex-shrink: 0;
+    height: 50px;
+    padding: 0 22px;
+    background: #14161A;
+    color: #FFFFFF;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .nav-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .nav-badge {
+    background: var(--accent);
+    color: #FFFFFF;
+    font-size: 13px;
+    font-weight: 700;
+    padding: 2px 9px;
+    border-radius: 99px;
+    white-space: nowrap;
+  }
+
+  .nav-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #F4F4F5;
+    white-space: nowrap;
+  }
+
+  .nav-steps {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .nav-tab {
+    padding: 6px 13px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    color: #A1A1AA;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    transition: background 0.14s ease-out, color 0.14s ease-out;
+  }
+
+  .nav-tab:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #FFFFFF;
+  }
+
+  .nav-tab.active {
+    background: #FFFFFF;
+    color: #18181B;
+    font-weight: 600;
+  }
+
+  .nav-tab .n {
+    font-family: var(--mono);
+    font-size: 13px;
+    opacity: 0.6;
+  }
+
+  .nav-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .nav-ctrl {
+    padding: 5px 10px;
+    border-radius: 7px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: #E4E4E7;
+    font-size: 13px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+    transition: background 0.14s ease-out, color 0.14s ease-out;
+  }
+
+  .nav-ctrl:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.14);
+    color: #FFFFFF;
+  }
+
+  .nav-ctrl:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  /* ===== Slide Viewport ===== */
+  .viewport {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .slide {
+    position: absolute;
+    inset: 0;
+    display: none;
+    overflow-y: auto;
+    padding: 20px 36px;
+  }
+
+  .slide.active {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .slide.full-embed {
+    padding: 16px 28px;
+    overflow: hidden;
+  }
+
+  .container {
+    width: 100%;
+    max-width: 1200px;
+    margin: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .slide-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    color: var(--accent-ink);
+  }
+
+  .h1 {
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.4px;
+    color: var(--ink);
+    line-height: 1.24;
+    margin-top: 3px;
+  }
+
+  .head-note {
+    font-size: 13px;
+    color: var(--ink-2);
+    text-align: right;
+    line-height: 1.45;
+    max-width: 440px;
+  }
+
+  /* ===== Bottom Bar ===== */
+  .conclusion-bar {
+    flex-shrink: 0;
+    background: #18181B;
+    color: #FFFFFF;
+    border-radius: 13px;
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+  }
+
+  .conclusion-bar p {
+    font-size: 14px;
+    color: #E4E4E7;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    line-height: 1.4;
+  }
+
+  .conclusion-bar b {
+    color: var(--accent-bar);
+    font-weight: 600;
+  }
+
+  .dot-sep {
+    color: #52525B;
+  }
+
+  .cta-btn {
+    flex-shrink: 0;
+    background: var(--accent);
+    color: #FFFFFF;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 8px 16px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 0.14s ease-out;
+  }
+
+  .cta-btn:hover {
+    background: var(--accent-hover);
+  }
+
+  /* ===== Slide 01: Architecture Diagram ===== */
+  .diagram-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 16px 22px 18px;
+    box-shadow: 0 4px 20px rgba(15, 23, 42, 0.045);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .diagram-legend {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #F1F2F5;
+  }
+
+  .legend-group {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    color: var(--ink-2);
+  }
+
+  .swatch {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    display: inline-block;
+  }
+
+  .swatch-existing {
+    background: #F1F5F9;
+    border: 1.5px solid #94A3B8;
+  }
+
+  .swatch-today {
+    background: var(--accent-soft);
+    border: 1.5px solid var(--accent);
+  }
+
+  .line-swatch {
+    width: 22px;
+    height: 0;
+    display: inline-block;
+    border-top: 2px solid #475569;
+  }
+
+  .line-swatch-ret {
+    border-top: 2px dashed var(--return);
+  }
+
+  .diagram-card svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .s1-meta-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .s1-mini-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 13px;
+    color: var(--ink-2);
+    line-height: 1.45;
+  }
+
+  .s1-mini-card strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .s1-mini-card.accent {
+    background: var(--accent-soft);
+    border-color: var(--accent-bd);
+    color: var(--accent-ink);
+  }
+
+  .s1-mini-card.accent strong {
+    color: var(--accent-ink);
+  }
+
+  .s1-icon-box {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: #F4F4F5;
+    color: #3F3F46;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .s1-mini-card.accent .s1-icon-box {
+    background: #FFFFFF;
+    color: var(--accent);
+  }
+
+  /* ===== Slide 02: Interactive Walkthrough ===== */
+  .s2-wrap {
+    width: 100%;
+    max-width: 1384px;
+    height: 100%;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+
+  .s2-head {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .s2-head-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .step-counter {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--ink-2);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 6px 12px;
+    border-radius: 8px;
+  }
+
+  .play-btn {
+    background: var(--surface);
+    border: 1px solid var(--accent-bd);
+    color: var(--accent-ink);
+    font-weight: 600;
+    font-size: 13px;
+    padding: 6px 14px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    transition: background 0.14s ease-out, color 0.14s ease-out, border-color 0.14s ease-out;
+  }
+
+  .play-btn:hover {
+    background: var(--accent-soft);
+  }
+
+  .play-btn.playing {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #FFFFFF;
+  }
+
+  .disclaimer-strip {
+    flex-shrink: 0;
+    background: var(--amber-soft);
+    border: 1px solid var(--amber-bd);
+    color: var(--amber);
+    border-radius: 10px;
+    padding: 7px 14px;
+    font-size: 13px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .s2-stage {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 7fr) minmax(330px, 3fr);
+    gap: 16px;
+    align-items: stretch;
+  }
+
+  .shot-col {
+    min-height: 0;
+    background: #111318;
+    border: 1px solid #27272A;
+    border-radius: 16px;
+    padding: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    box-shadow: 0 6px 24px rgba(15, 23, 42, 0.12);
+  }
+
+  .shot-frame {
+    position: relative;
+    width: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: 1440 / 860;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #181B22;
+  }
+
+  .shot-fallback {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    color: #A1A1AA;
+    font-size: 13px;
+    z-index: 0;
+    padding: 20px;
+    text-align: center;
+  }
+
+  .shot-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: fill;
+    display: none;
+    z-index: 1;
+  }
+
+  .shot-img.active {
+    display: block;
+  }
+
+  .ring-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+  }
+
+  .focus-ring {
+    position: absolute;
+    display: none;
+    border-radius: 10px;
+    border: 3px solid #818CF8;
+    box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.35), 0 0 18px rgba(79, 70, 229, 0.55);
+    animation: ringPulse 2s ease-in-out infinite;
+  }
+
+  .focus-ring.active {
+    display: block;
+  }
+
+  .focus-ring.ring-stop {
+    border-radius: 99px;
+    border-color: #F87171;
+    box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.35), 0 0 18px rgba(239, 68, 68, 0.55);
+  }
+
+  .ring-tag {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 8px);
+    background: #18181B;
+    color: #FFFFFF;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 7px;
+    white-space: nowrap;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  }
+
+  .focus-ring.ring-stop .ring-tag {
+    left: auto;
+    right: 0;
+    background: #991B1B;
+    border-color: #FCA5A5;
+  }
+
+  @keyframes ringPulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.62; }
+  }
+
+  .steps-col {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .mini-chain-card {
+    flex-shrink: 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 10px 12px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .mini-chain-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+  }
+
+  .mini-chain-head span {
+    color: var(--ink-3);
+  }
+
+  .mini-chain-head b {
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+
+  .mini-chain-card svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .mc-node rect {
+    fill: #F8FAFC;
+    stroke: #CBD5E1;
+    stroke-width: 1.4;
+    transition: fill 0.15s ease, stroke 0.15s ease;
+  }
+
+  .mc-node text {
+    fill: #475569;
+    font-size: 12px;
+    font-weight: 600;
+    transition: fill 0.15s ease;
+  }
+
+  .mc-node.hl rect {
+    fill: var(--accent-soft);
+    stroke: var(--accent);
+    stroke-width: 2;
+  }
+
+  .mc-node.hl text {
+    fill: var(--accent-ink);
+  }
+
+  .mc-edge {
+    stroke: #CBD5E1;
+    stroke-width: 1.8;
+    fill: none;
+    transition: stroke 0.15s ease, stroke-width 0.15s ease;
+  }
+
+  .mc-edge.hl {
+    stroke: var(--accent);
+    stroke-width: 2.8;
+  }
+
+  .step-list {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .step-item {
+    flex: 1;
+    text-align: left;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid transparent;
+    border-radius: 12px;
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+
+  .step-item:hover {
+    border-color: var(--accent-bd);
+    background: #FAFAFF;
+  }
+
+  .step-item.active {
+    background: var(--accent-soft);
+    border-color: var(--accent-bd);
+    border-left-color: var(--accent);
+    box-shadow: 0 2px 10px rgba(79, 70, 229, 0.08);
+  }
+
+  .step-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .step-num {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink-3);
+    background: #F4F4F5;
+    padding: 1px 7px;
+    border-radius: 6px;
+  }
+
+  .step-item.active .step-num {
+    background: var(--accent);
+    color: #FFFFFF;
+  }
+
+  .step-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .step-item.active .step-title {
+    color: var(--accent-ink);
+  }
+
+  .step-desc {
+    font-size: 13px;
+    color: var(--ink-2);
+    line-height: 1.42;
+  }
+
+  /* ===== Slide 03: Before/After 2x2 Cards ===== */
+  .seg {
+    display: inline-flex;
+    background: #E8EAEF;
+    border-radius: 10px;
+    padding: 3px;
+    gap: 3px;
+  }
+
+  .seg button {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-2);
+    padding: 6px 14px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+  }
+
+  .seg button.active-before {
+    background: var(--red);
+    color: #FFFFFF;
+    box-shadow: 0 1px 4px rgba(185, 28, 28, 0.25);
+  }
+
+  .seg button.active-after {
+    background: var(--green);
+    color: #FFFFFF;
+    box-shadow: 0 1px 4px rgba(4, 120, 87, 0.25);
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .vis-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 14px 16px;
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.035);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    cursor: pointer;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .vis-card:hover {
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.07);
+  }
+
+  .vis-card.is-before {
+    border-color: var(--red-bd);
+  }
+
+  .vis-card.is-after {
+    border-color: var(--green-bd);
+  }
+
+  .vis-head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+
+  .vis-num {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--accent-ink);
+    background: var(--accent-soft);
+    padding: 2px 8px;
+    border-radius: 6px;
+  }
+
+  .vis-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .state-pill {
+    margin-left: auto;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 2px 10px;
+    border-radius: 99px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+
+  .vis-card.is-before .state-pill {
+    background: var(--red-soft);
+    color: var(--red);
+    border: 1px solid var(--red-bd);
+  }
+
+  .vis-card.is-after .state-pill {
+    background: var(--green-soft);
+    color: var(--green);
+    border: 1px solid var(--green-bd);
+  }
+
+  .vis-svg-box {
+    border-radius: 12px;
+    padding: 8px 10px;
+    border: 1px solid #ECEEF2;
+    background: #F8F9FB;
+  }
+
+  .vis-card.is-before .vis-svg-box {
+    background: #FFFBFB;
+    border-color: #FEE2E2;
+  }
+
+  .vis-card.is-after .vis-svg-box {
+    background: #F7FDFB;
+    border-color: #D1FAE5;
+  }
+
+  .vis-svg-box svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .vis-card.is-before .svg-after { display: none; }
+  .vis-card.is-after .svg-before { display: none; }
+
+  .vis-cap {
+    font-size: 13px;
+    line-height: 1.42;
+    color: var(--ink-2);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .vis-cap-text {
+    flex: 1;
+  }
+
+  .vis-card.is-before .cap-after { display: none; }
+  .vis-card.is-after .cap-before { display: none; }
+
+  .vis-card.is-before .cap-before { color: var(--red); font-weight: 500; }
+  .vis-card.is-after .cap-after { color: var(--green); font-weight: 500; }
+
+  .vis-hint {
+    font-size: 13px;
+    color: var(--ink-3);
+    white-space: nowrap;
+  }
+
+  .audit-strip {
+    background: var(--surface);
+    border: 1px solid var(--accent-bd);
+    border-left: 4px solid var(--accent);
+    border-radius: 12px;
+    padding: 11px 16px;
+    font-size: 13px;
+    color: var(--ink-2);
+    line-height: 1.5;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .audit-strip strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .audit-icon {
+    color: var(--accent);
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+
+  /* ===== Slide 04: PM Checklist ===== */
+  .s4-status {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .progress-pill {
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-bd);
+    color: var(--accent-ink);
+    font-size: 13px;
+    font-weight: 700;
+    padding: 6px 14px;
+    border-radius: 99px;
+    font-family: var(--mono);
+  }
+
+  .reset-btn {
+    font-size: 13px;
+    color: var(--ink-3);
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .reset-btn:hover {
+    color: var(--ink);
+    border-color: #D4D4D8;
+  }
+
+  .s4-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr);
+    gap: 16px;
+    align-items: stretch;
+  }
+
+  .check-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .check-row {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-shadow: 0 1px 6px rgba(15, 23, 42, 0.03);
+  }
+
+  .check-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .check-info {
+    display: flex;
+    align-items: baseline;
+    gap: 9px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .check-idx {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--accent-ink);
+    background: var(--accent-soft);
+    padding: 1px 7px;
+    border-radius: 6px;
+    flex-shrink: 0;
+  }
+
+  .check-text {
+    font-size: 13.5px;
+    color: var(--ink);
+    line-height: 1.38;
+  }
+
+  .check-text strong {
+    font-weight: 600;
+  }
+
+  .check-look {
+    color: var(--ink-2);
+    font-size: 13px;
+  }
+
+  .verdict-group {
+    display: inline-flex;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .v-btn {
+    padding: 5px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: #F8F9FB;
+    color: var(--ink-2);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  }
+
+  .v-btn:hover {
+    border-color: #CBD5E1;
+    color: var(--ink);
+  }
+
+  .v-btn.sel-pass {
+    background: var(--green-soft);
+    border-color: var(--green);
+    color: var(--green);
+    font-weight: 700;
+  }
+
+  .v-btn.sel-fail {
+    background: var(--red-soft);
+    border-color: var(--red);
+    color: var(--red);
+    font-weight: 700;
+  }
+
+  .v-btn.sel-unsure {
+    background: var(--amber-soft);
+    border-color: #D97706;
+    color: var(--amber);
+    font-weight: 700;
+  }
+
+  .note-input {
+    width: 100%;
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 8px;
+    border: 1px solid #E4E4E7;
+    background: #FAFAFA;
+    outline: none;
+    transition: border-color 0.14s ease, background 0.14s ease;
+  }
+
+  .note-input:focus {
+    border-color: var(--accent);
+    background: #FFFFFF;
+  }
+
+  .side-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+
+  .side-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 13px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .side-card.why-card {
+    background: var(--accent-soft);
+    border-color: var(--accent-bd);
+    color: var(--accent-ink);
+  }
+
+  .side-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .why-card .side-title {
+    color: var(--accent-ink);
+  }
+
+  .why-text {
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--accent-ink);
+  }
+
+  .start-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .start-list li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--ink-2);
+    line-height: 1.4;
+  }
+
+  .start-num {
+    width: 20px;
+    height: 20px;
+    border-radius: 99px;
+    background: #F4F4F5;
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .code-pill {
+    font-family: var(--mono);
+    font-size: 13px;
+    background: #F4F4F5;
+    border: 1px solid #E4E4E7;
+    color: var(--ink);
+    padding: 1px 7px;
+    border-radius: 6px;
+  }
+
+  .worst-card {
+    flex: 1;
+  }
+
+  .worst-area {
+    flex: 1;
+    min-height: 92px;
+    width: 100%;
+    resize: none;
+    padding: 9px 11px;
+    border-radius: 9px;
+    border: 1px solid #E4E4E7;
+    background: #FAFAFA;
+    line-height: 1.5;
+    outline: none;
+    transition: border-color 0.14s ease, background 0.14s ease;
+  }
+
+  .worst-area:focus {
+    border-color: var(--accent);
+    background: #FFFFFF;
+  }
+
+  .copy-btn {
+    width: 100%;
+    padding: 12px 16px;
+    border-radius: 11px;
+    background: var(--accent);
+    color: #FFFFFF;
+    font-size: 14px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    box-shadow: 0 4px 14px rgba(79, 70, 229, 0.24);
+    transition: background 0.14s ease;
+  }
+
+  .copy-btn:hover {
+    background: var(--accent-hover);
+  }
+
+  .copy-btn.copied {
+    background: var(--green);
+    box-shadow: 0 4px 14px rgba(4, 120, 87, 0.24);
+  }
+
+  /* ===== Responsive for 1280x720 ===== */
+  @media (max-height: 780px), (max-width: 1320px) {
+    .slide { padding: 12px 24px; }
+    .slide.full-embed { padding: 10px 20px; }
+    .container { gap: 10px; }
+    .h1 { font-size: 22px; }
+    .diagram-card { padding: 12px 16px; gap: 8px; }
+    .s1-mini-card { padding: 9px 12px; }
+    .conclusion-bar { padding: 9px 16px; }
+    .vis-card { padding: 10px 13px; gap: 7px; }
+    .grid-2 { gap: 10px; }
+    .audit-strip { padding: 8px 14px; }
+    .check-row { padding: 7px 11px; gap: 5px; }
+    .check-list { gap: 6px; }
+    .note-input { height: 28px; }
+    .side-card { padding: 10px 12px; gap: 6px; }
+    .side-panel { gap: 8px; }
+    .worst-area { min-height: 62px; }
+    .copy-btn { padding: 9px 14px; }
+    .s2-wrap { gap: 8px; }
+    .disclaimer-strip { padding: 5px 12px; }
+    .step-item { padding: 7px 11px; }
+    .mini-chain-card { padding: 7px 10px 6px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+</style>
+</head>
+<body>
+
+<header class="nav" role="banner">
+  <div class="nav-brand">
+    <span class="nav-badge">t3-clone</span>
+    <span class="nav-title">12 月 15 日 · 3 分钟看懂</span>
+  </div>
+
+  <nav class="nav-steps" aria-label="四幕切换">
+    <button type="button" class="nav-tab active" data-go="0"><span class="n">01</span>这是什么</button>
+    <button type="button" class="nav-tab" data-go="1"><span class="n">02</span>它怎么工作</button>
+    <button type="button" class="nav-tab" data-go="2"><span class="n">03</span>今天修了什么</button>
+    <button type="button" class="nav-tab" data-go="3"><span class="n">04</span>轮到你了</button>
+  </nav>
+
+  <div class="nav-right">
+    <button type="button" class="nav-ctrl" id="btnPrev" aria-label="上一幕">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      上一幕
+    </button>
+    <button type="button" class="nav-ctrl" id="btnNext" aria-label="下一幕">
+      下一幕
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+    <button type="button" class="nav-ctrl" id="btnFull" aria-label="全屏切换">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+      全屏
+    </button>
+  </div>
+</header>
+
+<main class="viewport">
+
+  <!-- ==================== SLIDE 01 ==================== -->
+  <section class="slide active" id="slide-0" aria-label="01 这是什么">
+    <div class="container">
+      <div class="slide-head">
+        <div>
+          <div class="eyebrow">01 / 这是什么</div>
+          <h1 class="h1">一个窗口，指挥本机的 Claude 干活</h1>
+        </div>
+        <div class="head-note">
+          自己做的桌面工作台，计划把 Claude Code、Codex、T3 Code、Orca 的主要功能亲手做一遍并公开在 GitHub。现在只接了 Claude Code。
+        </div>
+      </div>
+
+      <div class="diagram-card">
+        <div class="diagram-legend">
+          <div class="legend-group">
+            <span class="legend-item"><span class="swatch swatch-existing"></span>动手前已有代码（窗口、本机服务、接 Claude）</span>
+            <span class="legend-item"><span class="swatch swatch-today"></span>今天补的（门禁、停止与保存）</span>
+          </div>
+          <div class="legend-group">
+            <span class="legend-item"><span class="line-swatch"></span>发出指令</span>
+            <span class="legend-item"><span class="line-swatch line-swatch-ret"></span>文字和进度沿原路返回窗口</span>
+          </div>
+        </div>
+
+        <svg viewBox="0 0 1120 430" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="t3-clone 工作原理图：从你发出指令到工作台窗口、门禁、本机服务、停止与保存、写代码的 Claude 和你的项目文件夹，以及本机数据库保存对话和文字进度返回路径">
+          <defs>
+            <marker id="arr-fwd" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#475569" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </marker>
+            <marker id="arr-ret" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#0284C7" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </marker>
+            <marker id="arr-ind" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#4F46E5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </marker>
+          </defs>
+
+          <!-- Top status pills + leader lines -->
+          <!-- Existing: Window -->
+          <rect x="211" y="20" width="120" height="26" rx="13" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.2"/>
+          <text x="271" y="37" text-anchor="middle" font-size="12" font-weight="600" fill="#475569">动手前已有代码</text>
+          <line x1="271" y1="46" x2="271" y2="80" stroke="#CBD5E1" stroke-width="1.4" stroke-dasharray="3 3"/>
+
+          <!-- Today: Gate -->
+          <rect x="433" y="20" width="80" height="26" rx="13" fill="#4F46E5"/>
+          <text x="473" y="37" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">今天补的</text>
+          <line x1="473" y1="46" x2="473" y2="112" stroke="#4F46E5" stroke-width="1.6" stroke-dasharray="3 3"/>
+
+          <!-- Existing: Local Service -->
+          <rect x="556" y="20" width="120" height="26" rx="13" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.2"/>
+          <text x="616" y="37" text-anchor="middle" font-size="12" font-weight="600" fill="#475569">动手前已有代码</text>
+          <line x1="616" y1="46" x2="616" y2="116" stroke="#CBD5E1" stroke-width="1.4" stroke-dasharray="3 3"/>
+
+          <!-- Today: Stop & Save -->
+          <rect x="729" y="20" width="80" height="26" rx="13" fill="#4F46E5"/>
+          <text x="769" y="37" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">今天补的</text>
+          <line x1="769" y1="46" x2="769" y2="112" stroke="#4F46E5" stroke-width="1.6" stroke-dasharray="3 3"/>
+
+          <!-- Existing: Claude -->
+          <rect x="852" y="20" width="120" height="26" rx="13" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.2"/>
+          <text x="912" y="37" text-anchor="middle" font-size="12" font-weight="600" fill="#475569">动手前已有代码</text>
+          <line x1="912" y1="46" x2="912" y2="116" stroke="#CBD5E1" stroke-width="1.4" stroke-dasharray="3 3"/>
+
+          <!-- 1. You -->
+          <g>
+            <rect x="14" y="120" width="96" height="114" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+            <g transform="translate(48, 138)" fill="none" stroke="#334155" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="14" cy="9" r="6"/>
+              <path d="M 3 27 C 3 21 8 18 14 18 C 20 18 25 21 25 27"/>
+            </g>
+            <text x="62" y="192" text-anchor="middle" font-size="15" font-weight="700" fill="#18181B">你</text>
+            <text x="62" y="213" text-anchor="middle" font-size="12" fill="#52525B">发一句话</text>
+          </g>
+
+          <!-- Arrows: You <-> Window -->
+          <line x1="110" y1="164" x2="142" y2="164" stroke="#475569" stroke-width="2" marker-end="url(#arr-fwd)"/>
+          <line x1="144" y1="194" x2="112" y2="194" stroke="#0284C7" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arr-ret)"/>
+
+          <!-- 2. Workbench Window (wireframe) -->
+          <g>
+            <rect x="146" y="82" width="250" height="186" rx="14" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.6"/>
+            <!-- Window title bar -->
+            <path d="M 146 96 Q 146 82 160 82 L 382 82 Q 396 82 396 96 L 396 112 L 146 112 Z" fill="#18181B"/>
+            <circle cx="163" cy="97" r="3.5" fill="#52525B"/>
+            <circle cx="175" cy="97" r="3.5" fill="#52525B"/>
+            <circle cx="187" cy="97" r="3.5" fill="#52525B"/>
+            <text x="278" y="101" text-anchor="middle" font-size="12.5" font-weight="600" fill="#F4F4F5">工作台窗口</text>
+
+            <!-- Left wireframe: Project List -->
+            <rect x="154" y="120" width="64" height="138" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+            <text x="186" y="139" text-anchor="middle" font-size="12" font-weight="600" fill="#334155">项目列表</text>
+            <rect x="162" y="150" width="48" height="8" rx="4" fill="#CBD5E1"/>
+            <rect x="162" y="166" width="40" height="8" rx="4" fill="#E2E8F0"/>
+            <rect x="162" y="182" width="44" height="8" rx="4" fill="#E2E8F0"/>
+
+            <!-- Middle wireframe: Chat -->
+            <rect x="224" y="120" width="94" height="138" rx="7" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+            <text x="271" y="139" text-anchor="middle" font-size="12" font-weight="600" fill="#334155">对话</text>
+            <rect x="242" y="150" width="68" height="16" rx="6" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="1"/>
+            <rect x="232" y="174" width="70" height="24" rx="6" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1"/>
+            <rect x="232" y="206" width="62" height="16" rx="5" fill="#E0F2FE" stroke="#BAE6FD" stroke-width="1"/>
+            <rect x="232" y="232" width="78" height="18" rx="5" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+
+            <!-- Right wireframe: Inspector -->
+            <rect x="324" y="120" width="64" height="138" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+            <text x="356" y="139" text-anchor="middle" font-size="12" font-weight="600" fill="#334155">检查面板</text>
+            <rect x="332" y="150" width="48" height="28" rx="5" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+            <rect x="332" y="186" width="48" height="36" rx="5" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+          </g>
+
+          <!-- Arrows: Window <-> Gate -->
+          <line x1="396" y1="164" x2="428" y2="164" stroke="#475569" stroke-width="2" marker-end="url(#arr-fwd)"/>
+          <line x1="430" y1="194" x2="398" y2="194" stroke="#0284C7" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arr-ret)"/>
+
+          <!-- 3. Gate (Today) -->
+          <g>
+            <rect x="432" y="114" width="82" height="126" rx="14" fill="#EEF2FF" stroke="#4F46E5" stroke-width="2"/>
+            <g transform="translate(461, 128)" fill="none" stroke="#4F46E5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M 12 2 L 21 6 V 13 C 21 19 17 23 12 25 C 7 23 3 19 3 13 V 6 Z"/>
+              <polyline points="8.5 13.5 11 16 16 10.5"/>
+            </g>
+            <text x="473" y="177" text-anchor="middle" font-size="14.5" font-weight="700" fill="#3730A3">门禁</text>
+            <text x="473" y="200" text-anchor="middle" font-size="12" fill="#4F46E5">只放行</text>
+            <text x="473" y="218" text-anchor="middle" font-size="12" fill="#4F46E5">自己窗口</text>
+          </g>
+
+          <!-- Arrows: Gate <-> Local Service -->
+          <line x1="514" y1="164" x2="544" y2="164" stroke="#475569" stroke-width="2" marker-end="url(#arr-fwd)"/>
+          <line x1="546" y1="194" x2="516" y2="194" stroke="#0284C7" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arr-ret)"/>
+
+          <!-- 4. Local Service -->
+          <g>
+            <rect x="548" y="120" width="136" height="114" rx="14" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.6"/>
+            <g transform="translate(604, 134)" fill="none" stroke="#334155" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="3" width="20" height="8" rx="2"/>
+              <rect x="2" y="14" width="20" height="8" rx="2"/>
+              <line x1="6" y1="7" x2="6.01" y2="7"/>
+              <line x1="6" y1="18" x2="6.01" y2="18"/>
+            </g>
+            <text x="616" y="184" text-anchor="middle" font-size="15" font-weight="700" fill="#18181B">本机服务</text>
+            <text x="616" y="207" text-anchor="middle" font-size="12" fill="#52525B">收发指令与状态</text>
+          </g>
+
+          <!-- Vertical arrows: Local Service <-> Local DB -->
+          <line x1="602" y1="234" x2="602" y2="306" stroke="#475569" stroke-width="2" marker-end="url(#arr-fwd)"/>
+          <text x="592" y="276" text-anchor="end" font-size="12" fill="#52525B">写入对话</text>
+          <line x1="630" y1="308" x2="630" y2="236" stroke="#0284C7" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arr-ret)"/>
+          <text x="640" y="276" text-anchor="start" font-size="12" fill="#0284C7">读回记录</text>
+
+          <!-- Local Database -->
+          <g>
+            <rect x="518" y="312" width="196" height="86" rx="14" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.5"/>
+            <g transform="translate(538, 341)" fill="none" stroke="#334155" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <ellipse cx="12" cy="5" rx="9" ry="3.5"/>
+              <path d="M 3 5 V 19 C 3 21 7 22.5 12 22.5 C 17 22.5 21 21 21 19 V 5"/>
+              <path d="M 3 12 C 3 14 7 15.5 12 15.5 C 17 15.5 21 14 21 12"/>
+            </g>
+            <text x="576" y="351" font-size="14.5" font-weight="700" fill="#18181B">本机数据库</text>
+            <text x="576" y="374" font-size="12.5" fill="#52525B">保存对话</text>
+          </g>
+
+          <!-- Arrows: Local Service <-> Stop & Save -->
+          <line x1="684" y1="164" x2="714" y2="164" stroke="#475569" stroke-width="2" marker-end="url(#arr-fwd)"/>
+          <line x1="716" y1="194" x2="686" y2="194" stroke="#0284C7" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arr-ret)"/>
+
+          <!-- 5. Stop & Save (Today) -->
+          <g>
+            <rect x="718" y="114" width="102" height="126" rx="14" fill="#EEF2FF" stroke="#4F46E5" stroke-width="2"/>
+            <g transform="translate(757, 128)" fill="none" stroke="#4F46E5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="13" r="10"/>
+              <rect x="8.5" y="9.5" width="7" height="7" rx="1"/>
+            </g>
+            <text x="769" y="177" text-anchor="middle" font-size="14.5" font-weight="700" fill="#3730A3">停止与保存</text>
+            <text x="769" y="200" text-anchor="middle" font-size="12" fill="#4F46E5">停后台小程序</text>
+            <text x="769" y="218" text-anchor="middle" font-size="12" fill="#4F46E5">退出先保存</text>
+          </g>
+
+          <!-- Arrows: Stop & Save <-> Claude -->
+          <line x1="820" y1="164" x2="848" y2="164" stroke="#475569" stroke-width="2" marker-end="url(#arr-fwd)"/>
+          <line x1="850" y1="194" x2="822" y2="194" stroke="#0284C7" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arr-ret)"/>
+
+          <!-- 6. Claude -->
+          <g>
+            <rect x="852" y="120" width="120" height="114" rx="14" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.6"/>
+            <g transform="translate(900, 134)" fill="none" stroke="#334155" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="4 17 10 11 4 5"/>
+              <line x1="12" y1="19" x2="20" y2="19"/>
+            </g>
+            <text x="912" y="182" text-anchor="middle" font-size="14" font-weight="700" fill="#18181B">写代码的</text>
+            <text x="912" y="201" text-anchor="middle" font-size="14.5" font-weight="700" fill="#18181B">Claude</text>
+            <text x="912" y="220" text-anchor="middle" font-size="12" fill="#52525B">改文件、跑命令</text>
+          </g>
+
+          <!-- Arrows: Claude <-> Folder -->
+          <line x1="972" y1="164" x2="1000" y2="164" stroke="#475569" stroke-width="2" marker-end="url(#arr-fwd)"/>
+          <line x1="1002" y1="194" x2="974" y2="194" stroke="#0284C7" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arr-ret)"/>
+
+          <!-- 7. Project Folder -->
+          <g>
+            <rect x="1004" y="120" width="104" height="114" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+            <g transform="translate(1044, 134)" fill="none" stroke="#334155" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M 2 6 A 2 2 0 0 1 4 4 H 9 L 11 7 H 20 A 2 2 0 0 1 22 9 V 19 A 2 2 0 0 1 20 21 H 4 A 2 2 0 0 1 2 19 Z"/>
+            </g>
+            <text x="1056" y="182" text-anchor="middle" font-size="14" font-weight="700" fill="#18181B">你的项目</text>
+            <text x="1056" y="201" text-anchor="middle" font-size="14" font-weight="700" fill="#18181B">文件夹</text>
+            <text x="1056" y="220" text-anchor="middle" font-size="12" fill="#52525B">真实文件</text>
+          </g>
+
+          <!-- Return flow explanation box (bottom left) -->
+          <g>
+            <rect x="146" y="322" width="332" height="68" rx="12" fill="#F0F9FF" stroke="#BAE6FD" stroke-width="1.2"/>
+            <line x1="212" y1="347" x2="164" y2="347" stroke="#0284C7" stroke-width="2.2" stroke-dasharray="5 3" marker-end="url(#arr-ret)"/>
+            <text x="224" y="352" font-size="13" font-weight="600" fill="#0369A1">文字和进度沿原路返回窗口</text>
+            <text x="164" y="375" font-size="12" fill="#475569">Claude 边干活，窗口边显示回复和工具卡片</text>
+          </g>
+
+          <!-- Scope explanation box (bottom right) -->
+          <g>
+            <rect x="748" y="322" width="360" height="68" rx="12" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+            <text x="766" y="349" font-size="13" font-weight="600" fill="#18181B">当前进度：只接了 Claude Code</text>
+            <text x="766" y="373" font-size="12" fill="#52525B">这套工作台验收完，下一阶段再接入 Codex</text>
+          </g>
+        </svg>
+      </div>
+
+      <div class="conclusion-bar">
+        <p><b>骨架原来就有</b><span class="dot-sep">|</span>今天补的是安全、停止和保存。</p>
+        <button type="button" class="cta-btn" data-go="1">
+          下一幕：看它怎么工作
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 02 ==================== -->
+  <section class="slide full-embed" id="slide-1" aria-label="02 它怎么工作">
+    <div class="s2-wrap">
+      <div class="s2-head">
+        <div>
+          <div class="eyebrow">02 / 它怎么工作</div>
+          <h1 class="h1">点了停止，它就得停</h1>
+        </div>
+        <div class="s2-head-right">
+          <span class="step-counter" id="stepCounter">步骤 1 / 4</span>
+          <button type="button" class="play-btn" id="btnAutoPlay">
+            <svg id="playIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            <span id="playLabel">自动播放</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="disclaimer-strip">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        <span>截图来自测试时和真实 Claude 的对话，路径做了替换。</span>
+      </div>
+
+      <div class="s2-stage">
+        <div class="shot-col" id="shotCol">
+          <div class="shot-frame" id="shotFrame">
+            <div class="shot-fallback">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              <span id="shotFallbackText">真实界面截图（1440 × 860）</span>
+            </div>
+            <img class="shot-img active" data-shot="0" src="images/2026-12-15-step1.webp" alt="步骤1：发一句话，Claude 写出 hello.txt" width="1440" height="860">
+            <img class="shot-img" data-shot="1" src="images/2026-12-15-step2.webp" alt="步骤2：写长文时点停止，界面显示已中断" width="1440" height="860">
+            <img class="shot-img" data-shot="2" src="images/2026-12-15-step3.webp" alt="步骤3：问“刚才做到哪了”，Claude 只汇报" width="1440" height="860">
+            <img class="shot-img" data-shot="3" src="images/2026-12-15-step4.webp" alt="步骤4：说“继续”，Claude 才写文件" width="1440" height="860">
+
+            <div class="ring-layer" aria-hidden="true">
+              <div class="focus-ring" data-ring="0" style="left: 26%; top: 30.2%; width: 48.7%; height: 4.9%;"><span class="ring-tag" style="left:auto;right:0;bottom:auto;top:calc(100% + 8px)">写出了文件</span></div>
+              <div class="focus-ring" data-ring="1" style="left: 32.4%; top: 33.9%; width: 4.1%; height: 4%;"><span class="ring-tag" style="left:0;right:auto;bottom:auto;top:calc(100% + 8px)">已经停了</span></div>
+              <div class="focus-ring" data-ring="2" style="left: 25.5%; top: 50.8%; width: 49.5%; height: 25.4%;"><span class="ring-tag" style="left:auto;right:0;bottom:auto;top:calc(100% + 8px)">只汇报，没动手</span></div>
+              <div class="focus-ring" data-ring="3" style="left: 26%; top: 39.2%; width: 48.7%; height: 4.9%;"><span class="ring-tag" style="left:auto;right:0;bottom:auto;top:calc(100% + 8px)">这时才写文件</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="steps-col">
+          <div class="mini-chain-card">
+            <div class="mini-chain-head">
+              <span>当前环节</span>
+              <b id="chainLabel">窗口 → 本机服务</b>
+            </div>
+            <svg viewBox="0 0 360 120" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="当前步骤所在链路位置">
+              <defs>
+                <marker id="mc-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                </marker>
+                <marker id="mc-arr-hl" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#4F46E5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </marker>
+              </defs>
+
+              <!-- Edges -->
+              <line id="mc-e-win-srv" class="mc-edge hl" x1="66" y1="34" x2="90" y2="34" marker-end="url(#mc-arr-hl)"/>
+              <line id="mc-e-srv-cl" class="mc-edge" x1="172" y1="34" x2="196" y2="34" marker-end="url(#mc-arr)"/>
+              <line id="mc-e-cl-dir" class="mc-edge" x1="264" y1="34" x2="288" y2="34" marker-end="url(#mc-arr)"/>
+              <line x1="132" y1="52" x2="132" y2="78" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="3 3"/>
+              <path id="mc-e-db-win" class="mc-edge" d="M 84 96 L 36 96 L 36 54" marker-end="url(#mc-arr)"/>
+
+              <!-- Nodes -->
+              <g id="mc-n-win" class="mc-node hl">
+                <rect x="6" y="16" width="60" height="36" rx="8"/>
+                <text x="36" y="38" text-anchor="middle">窗口</text>
+              </g>
+              <g id="mc-n-srv" class="mc-node hl">
+                <rect x="92" y="16" width="80" height="36" rx="8"/>
+                <text x="132" y="38" text-anchor="middle">本机服务</text>
+              </g>
+              <g id="mc-n-cl" class="mc-node">
+                <rect x="198" y="16" width="66" height="36" rx="8"/>
+                <text x="231" y="38" text-anchor="middle">Claude</text>
+              </g>
+              <g id="mc-n-dir" class="mc-node">
+                <rect x="290" y="16" width="64" height="36" rx="8"/>
+                <text x="322" y="38" text-anchor="middle">文件夹</text>
+              </g>
+              <g id="mc-n-db" class="mc-node">
+                <rect x="84" y="79" width="96" height="34" rx="8"/>
+                <text x="132" y="100" text-anchor="middle">本机数据库</text>
+              </g>
+            </svg>
+          </div>
+
+          <div class="step-list" role="tablist" aria-label="演示步骤">
+            <button type="button" class="step-item active" data-step="0" role="tab" aria-selected="true">
+              <div class="step-top">
+                <span class="step-num">01</span>
+                <span class="step-title">发一句话</span>
+              </div>
+              <div class="step-desc">Claude 在我的文件夹里新建了 hello.txt。</div>
+            </button>
+
+            <button type="button" class="step-item" data-step="1" role="tab" aria-selected="false">
+              <div class="step-top">
+                <span class="step-num">02</span>
+                <span class="step-title">中途点停止</span>
+              </div>
+              <div class="step-desc">让它写一篇长文，中途点停止。它停了。</div>
+            </button>
+
+            <button type="button" class="step-item" data-step="2" role="tab" aria-selected="false">
+              <div class="step-top">
+                <span class="step-num">03</span>
+                <span class="step-title">问：做到哪了</span>
+              </div>
+              <div class="step-desc">工作台告诉 Claude：任务是被停止的。它只汇报，没动手。</div>
+            </button>
+
+            <button type="button" class="step-item" data-step="3" role="tab" aria-selected="false">
+              <div class="step-top">
+                <span class="step-num">04</span>
+                <span class="step-title">说“继续”</span>
+              </div>
+              <div class="step-desc">Claude 这时才把文章写完，存成文件。</div>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="conclusion-bar">
+        <p><b>我定的标准</b><span class="dot-sep">|</span>停止以后，除非我说“继续”，否则它不能接着做。</p>
+        <button type="button" class="cta-btn" data-go="2">
+          下一幕：看今天修了什么
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 03 ==================== -->
+  <section class="slide" id="slide-2" aria-label="03 今天修了什么">
+    <div class="container">
+      <div class="slide-head">
+        <div>
+          <div class="eyebrow">03 / 今天修了什么</div>
+          <h1 class="h1">四种会出事的情况，现在都处理了</h1>
+        </div>
+        <div class="seg" role="group" aria-label="切换修之前与修之后">
+          <button type="button" id="toggleAllBefore" class="active-before">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+            修之前
+          </button>
+          <button type="button" id="toggleAllAfter">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+            修之后
+          </button>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <!-- Card 1 -->
+        <article class="vis-card is-before" data-card="0" tabindex="0" role="button" aria-label="切换情况1修之前与修之后">
+          <div class="vis-head">
+            <span class="vis-num">01</span>
+            <h2 class="vis-title">陌生网页指挥你的 Claude</h2>
+            <span class="state-pill"><span class="pill-label">修之前</span></span>
+          </div>
+          <div class="vis-svg-box">
+            <svg viewBox="0 0 500 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <defs>
+                <marker id="c-arr-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#B91C1C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </marker>
+                <marker id="c-arr-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#047857" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </marker>
+              </defs>
+              <g class="svg-before">
+                <rect x="8" y="30" width="128" height="60" rx="10" fill="#FEF2F2" stroke="#B91C1C" stroke-width="1.6"/>
+                <text x="72" y="56" text-anchor="middle" font-size="13" font-weight="700" fill="#B91C1C">恶意网页</text>
+                <text x="72" y="76" text-anchor="middle" font-size="12" fill="#991B1B">你顺手点开</text>
+
+                <line x1="136" y1="60" x2="188" y2="60" stroke="#B91C1C" stroke-width="2" marker-end="url(#c-arr-r)"/>
+                <text x="162" y="51" text-anchor="middle" font-size="12" fill="#B91C1C">连上</text>
+
+                <rect x="192" y="30" width="106" height="60" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+                <text x="245" y="65" text-anchor="middle" font-size="13" font-weight="700" fill="#18181B">本机服务</text>
+
+                <line x1="298" y1="60" x2="350" y2="60" stroke="#B91C1C" stroke-width="2" marker-end="url(#c-arr-r)"/>
+                <text x="324" y="51" text-anchor="middle" font-size="12" fill="#B91C1C">启动</text>
+
+                <rect x="354" y="30" width="138" height="60" rx="10" fill="#FEF2F2" stroke="#B91C1C" stroke-width="1.6"/>
+                <text x="423" y="56" text-anchor="middle" font-size="13" font-weight="700" fill="#B91C1C">Claude 改文件</text>
+                <text x="423" y="76" text-anchor="middle" font-size="12" fill="#991B1B">没有拦住</text>
+              </g>
+              <g class="svg-after">
+                <rect x="8" y="12" width="122" height="40" rx="9" fill="#FEF2F2" stroke="#FECACA" stroke-width="1.4"/>
+                <text x="69" y="37" text-anchor="middle" font-size="12.5" font-weight="600" fill="#B91C1C">其他网页</text>
+                <line x1="130" y1="32" x2="184" y2="32" stroke="#DC2626" stroke-width="1.8" stroke-dasharray="4 3"/>
+                <rect x="188" y="12" width="104" height="40" rx="9" fill="#FEE2E2" stroke="#B91C1C" stroke-width="1.5"/>
+                <text x="240" y="37" text-anchor="middle" font-size="12.5" font-weight="700" fill="#B91C1C">门禁拒绝</text>
+
+                <rect x="8" y="68" width="122" height="40" rx="9" fill="#ECFDF5" stroke="#047857" stroke-width="1.5"/>
+                <text x="69" y="93" text-anchor="middle" font-size="12.5" font-weight="700" fill="#047857">自己的窗口</text>
+                <line x1="130" y1="88" x2="184" y2="88" stroke="#047857" stroke-width="2" marker-end="url(#c-arr-g)"/>
+                <rect x="188" y="68" width="104" height="40" rx="9" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.6"/>
+                <text x="240" y="93" text-anchor="middle" font-size="12.5" font-weight="700" fill="#3730A3">门禁放行</text>
+                <line x1="292" y1="88" x2="342" y2="88" stroke="#047857" stroke-width="2" marker-end="url(#c-arr-g)"/>
+                <rect x="346" y="68" width="146" height="40" rx="9" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="1.4"/>
+                <text x="419" y="93" text-anchor="middle" font-size="12.5" font-weight="700" fill="#047857">本机服务 → Claude</text>
+              </g>
+            </svg>
+          </div>
+          <div class="vis-cap">
+            <span class="vis-cap-text cap-before">你打开一个恶意网页，它能连上本机服务，启动 Claude 改文件。</span>
+            <span class="vis-cap-text cap-after">门禁只放行自己的窗口，其他网页被拒绝。</span>
+            <span class="vis-hint">点卡片切换</span>
+          </div>
+        </article>
+
+        <!-- Card 2 -->
+        <article class="vis-card is-before" data-card="1" tabindex="0" role="button" aria-label="切换情况2修之前与修之后">
+          <div class="vis-head">
+            <span class="vis-num">02</span>
+            <h2 class="vis-title">关掉应用，写了一半的内容</h2>
+            <span class="state-pill"><span class="pill-label">修之前</span></span>
+          </div>
+          <div class="vis-svg-box">
+            <svg viewBox="0 0 500 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <g class="svg-before">
+                <rect x="8" y="30" width="136" height="60" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+                <text x="76" y="56" text-anchor="middle" font-size="13" font-weight="700" fill="#18181B">写了一半的内容</text>
+                <text x="76" y="76" text-anchor="middle" font-size="12" fill="#52525B">还在窗口里</text>
+
+                <line x1="144" y1="60" x2="186" y2="60" stroke="#B91C1C" stroke-width="2" marker-end="url(#c-arr-r)"/>
+
+                <rect x="190" y="30" width="114" height="60" rx="10" fill="#FEF2F2" stroke="#B91C1C" stroke-width="1.6"/>
+                <text x="247" y="65" text-anchor="middle" font-size="13" font-weight="700" fill="#B91C1C">直接退出</text>
+
+                <line x1="304" y1="60" x2="346" y2="60" stroke="#B91C1C" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#c-arr-r)"/>
+
+                <rect x="350" y="30" width="142" height="60" rx="10" fill="#FEF2F2" stroke="#B91C1C" stroke-width="1.6" stroke-dasharray="5 3"/>
+                <text x="421" y="56" text-anchor="middle" font-size="13" font-weight="700" fill="#B91C1C">丢了</text>
+                <text x="421" y="76" text-anchor="middle" font-size="12" fill="#991B1B">重开找不到</text>
+              </g>
+              <g class="svg-after">
+                <rect x="8" y="30" width="136" height="60" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+                <text x="76" y="56" text-anchor="middle" font-size="13" font-weight="700" fill="#18181B">写了一半的内容</text>
+                <text x="76" y="76" text-anchor="middle" font-size="12" fill="#52525B">触发关闭</text>
+
+                <line x1="144" y1="60" x2="182" y2="60" stroke="#047857" stroke-width="2" marker-end="url(#c-arr-g)"/>
+
+                <rect x="186" y="30" width="150" height="60" rx="10" fill="#ECFDF5" stroke="#047857" stroke-width="1.6"/>
+                <text x="261" y="56" text-anchor="middle" font-size="13" font-weight="700" fill="#047857">先存进本机数据库</text>
+                <text x="261" y="76" text-anchor="middle" font-size="12" fill="#065F46">写完再继续</text>
+
+                <line x1="336" y1="60" x2="374" y2="60" stroke="#047857" stroke-width="2" marker-end="url(#c-arr-g)"/>
+
+                <rect x="378" y="30" width="114" height="60" rx="10" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="1.5"/>
+                <text x="435" y="56" text-anchor="middle" font-size="13" font-weight="700" fill="#047857">再退出</text>
+                <text x="435" y="76" text-anchor="middle" font-size="12" fill="#065F46">重开还在</text>
+              </g>
+            </svg>
+          </div>
+          <div class="vis-cap">
+            <span class="vis-cap-text cap-before">关掉应用后，写了一半的内容丢了。</span>
+            <span class="vis-cap-text cap-after">先保存，再退出。</span>
+            <span class="vis-hint">点卡片切换</span>
+          </div>
+        </article>
+
+        <!-- Card 3 -->
+        <article class="vis-card is-before" data-card="2" tabindex="0" role="button" aria-label="切换情况3修之前与修之后">
+          <div class="vis-head">
+            <span class="vis-num">03</span>
+            <h2 class="vis-title">点了停止，Claude 启动的后台小程序</h2>
+            <span class="state-pill"><span class="pill-label">修之前</span></span>
+          </div>
+          <div class="vis-svg-box">
+            <svg viewBox="0 0 500 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <g class="svg-before">
+                <rect x="8" y="36" width="102" height="48" rx="10" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.5"/>
+                <text x="59" y="65" text-anchor="middle" font-size="13" font-weight="700" fill="#18181B">点“停止”</text>
+
+                <path d="M 110 60 L 146 60 L 146 32 L 182 32" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arr-fwd)"/>
+                <rect x="186" y="12" width="154" height="40" rx="9" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.4"/>
+                <text x="263" y="37" text-anchor="middle" font-size="12.5" font-weight="600" fill="#334155">写代码的 Claude</text>
+                <rect x="352" y="12" width="140" height="40" rx="9" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.4"/>
+                <text x="422" y="37" text-anchor="middle" font-size="12.5" font-weight="600" fill="#475569">停了</text>
+
+                <path d="M 263 52 L 263 68" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="3 3"/>
+                <rect x="186" y="68" width="154" height="40" rx="9" fill="#FEF2F2" stroke="#B91C1C" stroke-width="1.6"/>
+                <text x="263" y="93" text-anchor="middle" font-size="12.5" font-weight="700" fill="#B91C1C">后台小程序</text>
+                <rect x="352" y="68" width="140" height="40" rx="9" fill="#FEE2E2" stroke="#B91C1C" stroke-width="1.6"/>
+                <text x="422" y="93" text-anchor="middle" font-size="12.5" font-weight="700" fill="#B91C1C">还在跑</text>
+              </g>
+              <g class="svg-after">
+                <rect x="8" y="36" width="102" height="48" rx="10" fill="#ECFDF5" stroke="#047857" stroke-width="1.6"/>
+                <text x="59" y="65" text-anchor="middle" font-size="13" font-weight="700" fill="#047857">点“停止”</text>
+
+                <path d="M 110 60 L 146 60 L 146 32 L 182 32" fill="none" stroke="#047857" stroke-width="2" marker-end="url(#c-arr-g)"/>
+                <path d="M 146 60 L 146 88 L 182 88" fill="none" stroke="#047857" stroke-width="2" marker-end="url(#c-arr-g)"/>
+
+                <rect x="186" y="12" width="154" height="40" rx="9" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="1.4"/>
+                <text x="263" y="37" text-anchor="middle" font-size="12.5" font-weight="600" fill="#047857">写代码的 Claude</text>
+                <rect x="352" y="12" width="140" height="40" rx="9" fill="#ECFDF5" stroke="#047857" stroke-width="1.5"/>
+                <text x="422" y="37" text-anchor="middle" font-size="12.5" font-weight="700" fill="#047857">停了</text>
+
+                <rect x="186" y="68" width="154" height="40" rx="9" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="1.4"/>
+                <text x="263" y="93" text-anchor="middle" font-size="12.5" font-weight="600" fill="#047857">后台小程序</text>
+                <rect x="352" y="68" width="140" height="40" rx="9" fill="#ECFDF5" stroke="#047857" stroke-width="1.5"/>
+                <text x="422" y="93" text-anchor="middle" font-size="12.5" font-weight="700" fill="#047857">跟着一起停</text>
+              </g>
+            </svg>
+          </div>
+          <div class="vis-cap">
+            <span class="vis-cap-text cap-before">点了停止，Claude 启动的后台小程序还在跑。</span>
+            <span class="vis-cap-text cap-after">点了停止，后台小程序跟着一起停。</span>
+            <span class="vis-hint">点卡片切换</span>
+          </div>
+        </article>
+
+        <!-- Card 4 -->
+        <article class="vis-card is-before" data-card="3" tabindex="0" role="button" aria-label="切换情况4修之前与修之后">
+          <div class="vis-head">
+            <span class="vis-num">04</span>
+            <h2 class="vis-title">Claude 中途崩溃</h2>
+            <span class="state-pill"><span class="pill-label">修之前</span></span>
+          </div>
+          <div class="vis-svg-box">
+            <svg viewBox="0 0 500 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <g class="svg-before">
+                <rect x="8" y="28" width="148" height="64" rx="10" fill="#FEF2F2" stroke="#B91C1C" stroke-width="1.6"/>
+                <text x="82" y="55" text-anchor="middle" font-size="13" font-weight="700" fill="#B91C1C">写代码的 Claude</text>
+                <text x="82" y="76" text-anchor="middle" font-size="12" fill="#991B1B">干到一半崩溃</text>
+
+                <line x1="156" y1="60" x2="218" y2="60" stroke="#B91C1C" stroke-width="2" marker-end="url(#c-arr-r)"/>
+                <text x="187" y="50" text-anchor="middle" font-size="12" fill="#B91C1C">没报给界面</text>
+
+                <rect x="222" y="20" width="270" height="80" rx="12" fill="#FFFFFF" stroke="#B91C1C" stroke-width="1.6"/>
+                <text x="242" y="46" font-size="12.5" font-weight="600" fill="#52525B">工作台窗口</text>
+                <rect x="242" y="58" width="116" height="28" rx="14" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.2"/>
+                <text x="300" y="77" text-anchor="middle" font-size="12.5" font-weight="700" fill="#334155">显示“完成”</text>
+                <text x="372" y="77" font-size="12" font-weight="600" fill="#B91C1C">其实没做完</text>
+              </g>
+              <g class="svg-after">
+                <rect x="8" y="28" width="148" height="64" rx="10" fill="#FEF2F2" stroke="#FECACA" stroke-width="1.5"/>
+                <text x="82" y="55" text-anchor="middle" font-size="13" font-weight="700" fill="#B91C1C">写代码的 Claude</text>
+                <text x="82" y="76" text-anchor="middle" font-size="12" fill="#991B1B">干到一半崩溃</text>
+
+                <line x1="156" y1="60" x2="218" y2="60" stroke="#047857" stroke-width="2" marker-end="url(#c-arr-g)"/>
+                <text x="187" y="50" text-anchor="middle" font-size="12" fill="#047857">如实报回</text>
+
+                <rect x="222" y="20" width="270" height="80" rx="12" fill="#FFFFFF" stroke="#047857" stroke-width="1.6"/>
+                <text x="242" y="46" font-size="12.5" font-weight="600" fill="#52525B">工作台窗口</text>
+                <rect x="242" y="58" width="116" height="28" rx="14" fill="#FEF2F2" stroke="#B91C1C" stroke-width="1.4"/>
+                <text x="300" y="77" text-anchor="middle" font-size="12.5" font-weight="700" fill="#B91C1C">显示“出错”</text>
+                <text x="372" y="77" font-size="12" font-weight="600" fill="#047857">一眼能看出来</text>
+              </g>
+            </svg>
+          </div>
+          <div class="vis-cap">
+            <span class="vis-cap-text cap-before">Claude 中途崩溃，界面显示“完成”。</span>
+            <span class="vis-cap-text cap-after">Claude 中途崩溃，界面显示“出错”。</span>
+            <span class="vis-hint">点卡片切换</span>
+          </div>
+        </article>
+      </div>
+
+      <div class="audit-strip">
+        <svg class="audit-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+        <div>
+          <strong>怎么查出来的：</strong>AI 改完 → 自己测试全过 → 换另一个 AI 来挑错 → 又找出问题 → 再改。现在 23 项自动检查全部通过。最后一小批改动还没有再复审。
+        </div>
+      </div>
+
+      <div class="conclusion-bar">
+        <p><b>自己测过不算数</b><span class="dot-sep">|</span>换一双眼睛才找出剩下的问题。</p>
+        <button type="button" class="cta-btn" data-go="3">
+          下一幕：轮到你来验
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 04 ==================== -->
+  <section class="slide" id="slide-3" aria-label="04 轮到你了">
+    <div class="container">
+      <div class="slide-head">
+        <div>
+          <div class="eyebrow">04 / 轮到你了</div>
+          <h1 class="h1">五件小事，你来判它过不过</h1>
+        </div>
+        <div class="s4-status">
+          <span class="progress-pill" id="judgedCount">已判 0 / 5 项</span>
+          <button type="button" class="reset-btn" id="btnReset">清空填写</button>
+        </div>
+      </div>
+
+      <div class="s4-grid">
+        <div class="check-list" id="checkList">
+          <div class="check-row" data-item="0">
+            <div class="check-top">
+              <div class="check-info">
+                <span class="check-idx">01</span>
+                <div class="check-text"><strong>让它新建 hello.txt，写一句话</strong> <span class="check-look">→ 文件在不在，内容对不对</span></div>
+              </div>
+              <div class="verdict-group">
+                <button type="button" class="v-btn" data-v="pass">通过</button>
+                <button type="button" class="v-btn" data-v="fail">不通过</button>
+                <button type="button" class="v-btn" data-v="unsure">没法判断</button>
+              </div>
+            </div>
+            <input type="text" class="note-input" placeholder="你看到了什么" aria-label="第1项：你看到了什么">
+          </div>
+
+          <div class="check-row" data-item="1">
+            <div class="check-top">
+              <div class="check-info">
+                <span class="check-idx">02</span>
+                <div class="check-text"><strong>让它写一篇长文并保存，中途点停止</strong> <span class="check-look">→ 是否马上停，写了一半的还在不在</span></div>
+              </div>
+              <div class="verdict-group">
+                <button type="button" class="v-btn" data-v="pass">通过</button>
+                <button type="button" class="v-btn" data-v="fail">不通过</button>
+                <button type="button" class="v-btn" data-v="unsure">没法判断</button>
+              </div>
+            </div>
+            <input type="text" class="note-input" placeholder="你看到了什么" aria-label="第2项：你看到了什么">
+          </div>
+
+          <div class="check-row" data-item="2">
+            <div class="check-top">
+              <div class="check-info">
+                <span class="check-idx">03</span>
+                <div class="check-text"><strong>接着问：刚才做到哪了</strong> <span class="check-look">→ 只汇报进度，不接着写</span></div>
+              </div>
+              <div class="verdict-group">
+                <button type="button" class="v-btn" data-v="pass">通过</button>
+                <button type="button" class="v-btn" data-v="fail">不通过</button>
+                <button type="button" class="v-btn" data-v="unsure">没法判断</button>
+              </div>
+            </div>
+            <input type="text" class="note-input" placeholder="你看到了什么" aria-label="第3项：你看到了什么">
+          </div>
+
+          <div class="check-row" data-item="3">
+            <div class="check-top">
+              <div class="check-info">
+                <span class="check-idx">04</span>
+                <div class="check-text"><strong>让它运行 date 命令</strong> <span class="check-look">→ 能不能看到它跑了什么、结果是什么</span></div>
+              </div>
+              <div class="verdict-group">
+                <button type="button" class="v-btn" data-v="pass">通过</button>
+                <button type="button" class="v-btn" data-v="fail">不通过</button>
+                <button type="button" class="v-btn" data-v="unsure">没法判断</button>
+              </div>
+            </div>
+            <input type="text" class="note-input" placeholder="你看到了什么" aria-label="第4项：你看到了什么">
+          </div>
+
+          <div class="check-row" data-item="4">
+            <div class="check-top">
+              <div class="check-info">
+                <span class="check-idx">05</span>
+                <div class="check-text"><strong>关掉应用，重新打开</strong> <span class="check-look">→ 刚才的对话还在不在</span></div>
+              </div>
+              <div class="verdict-group">
+                <button type="button" class="v-btn" data-v="pass">通过</button>
+                <button type="button" class="v-btn" data-v="fail">不通过</button>
+                <button type="button" class="v-btn" data-v="unsure">没法判断</button>
+              </div>
+            </div>
+            <input type="text" class="note-input" placeholder="你看到了什么" aria-label="第5项：你看到了什么">
+          </div>
+        </div>
+
+        <aside class="side-panel">
+          <div class="side-card why-card">
+            <div class="side-title">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+              为什么要人来验
+            </div>
+            <p class="why-text">AI 自己测过不算数。人亲手走完这五步，才开始接 Codex。</p>
+          </div>
+
+          <div class="side-card">
+            <div class="side-title">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+              怎么开始
+            </div>
+            <ol class="start-list">
+              <li><span class="start-num">1</span><span>先装好 Bun 和 Claude Code，再下载<a href="https://github.com/libaoming/t3-clone" target="_blank" rel="noopener">代码</a></span></li>
+              <li><span class="start-num">2</span><span>在代码目录运行 <span class="code-pill">bun install &amp;&amp; bun run dev</span></span></li>
+              <li><span class="start-num">3</span><span>点左上角“打开目录”，选一个不重要的空文件夹</span></li>
+            </ol>
+          </div>
+
+          <div class="side-card worst-card">
+            <label class="side-title" for="worstError">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              最不能接受的一种错
+            </label>
+            <textarea id="worstError" class="worst-area" placeholder="写下你觉得绝对不能发生的情况"></textarea>
+          </div>
+
+          <button type="button" class="copy-btn" id="btnCopy">
+            <svg id="copyIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span id="copyLabel">复制验收结果</span>
+          </button>
+        </aside>
+      </div>
+
+      <div class="conclusion-bar">
+        <p><b>人定什么算好</b><span class="dot-sep">|</span>AI 把它变成自动检查。</p>
+        <button type="button" class="cta-btn" data-go="0">
+          回到第一幕
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+        </button>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<script>
+(function () {
+  var TOTAL_SLIDES = 4;
+  var currentSlide = 0;
+
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.nav-tab'));
+  var btnPrev = document.getElementById('btnPrev');
+  var btnNext = document.getElementById('btnNext');
+  var btnFull = document.getElementById('btnFull');
+
+  /* ===== Slide Navigation & Hash Routing ===== */
+  function parseHash() {
+    var h = window.location.hash;
+    if (h && /^#[0-3]$/.test(h)) {
+      return parseInt(h.slice(1), 10);
+    }
+    return 0;
+  }
+
+  function showSlide(index, updateHash) {
+    var next = Math.max(0, Math.min(TOTAL_SLIDES - 1, index));
+    currentSlide = next;
+
+    slides.forEach(function (el, i) {
+      el.classList.toggle('active', i === next);
+    });
+    tabs.forEach(function (btn, i) {
+      btn.classList.toggle('active', i === next);
+      btn.setAttribute('aria-current', i === next ? 'page' : 'false');
+    });
+
+    btnPrev.disabled = next === 0;
+    btnNext.disabled = next === TOTAL_SLIDES - 1;
+
+    if (next !== 1) {
+      stopAutoPlay();
+    } else {
+      requestAnimationFrame(fitShotFrame);
+    }
+
+    if (updateHash !== false) {
+      var targetHash = '#' + next;
+      if (window.location.hash !== targetHash) {
+        try {
+          history.replaceState(null, '', targetHash);
+        } catch (e) {
+          window.location.hash = targetHash;
+        }
+      }
+    }
+  }
+
+  document.addEventListener('click', function (e) {
+    var goBtn = e.target.closest('[data-go]');
+    if (goBtn) {
+      showSlide(parseInt(goBtn.getAttribute('data-go'), 10), true);
+    }
+  });
+
+  btnPrev.addEventListener('click', function () { showSlide(currentSlide - 1, true); });
+  btnNext.addEventListener('click', function () { showSlide(currentSlide + 1, true); });
+
+  btnFull.addEventListener('click', function () {
+    if (!document.fullscreenElement) {
+      if (document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(function () {});
+      }
+    } else if (document.exitFullscreen) {
+      document.exitFullscreen().catch(function () {});
+    }
+  });
+
+  window.addEventListener('hashchange', function () {
+    showSlide(parseHash(), false);
+  });
+
+  function isTypingTarget(el) {
+    if (!el) return false;
+    var tag = el.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+  }
+
+  document.addEventListener('keydown', function (e) {
+    if (isTypingTarget(document.activeElement)) return;
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      showSlide(currentSlide + 1, true);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      showSlide(currentSlide - 1, true);
+    }
+  });
+
+  /* ===== Slide 02: Interactive Steps, Spotlight & Aspect Fit ===== */
+  var currentStep = 0;
+  var autoTimer = null;
+  var shotCol = document.getElementById('shotCol');
+  var shotFrame = document.getElementById('shotFrame');
+  var shotImgs = Array.prototype.slice.call(document.querySelectorAll('.shot-img'));
+  var stepItems = Array.prototype.slice.call(document.querySelectorAll('.step-item'));
+  var stepCounter = document.getElementById('stepCounter');
+  var chainLabel = document.getElementById('chainLabel');
+  var rings = Array.prototype.slice.call(document.querySelectorAll('[data-ring]'));
+  var btnAutoPlay = document.getElementById('btnAutoPlay');
+  var playLabel = document.getElementById('playLabel');
+  var playIcon = document.getElementById('playIcon');
+
+  var STEP_META = [
+    { label: 'Claude → 文件夹', nodes: ['mc-n-cl', 'mc-n-dir'], edge: 'mc-e-cl-dir' },
+    { label: '窗口 → 本机服务', nodes: ['mc-n-win', 'mc-n-srv'], edge: 'mc-e-win-srv' },
+    { label: '本机服务 → Claude', nodes: ['mc-n-srv', 'mc-n-cl'], edge: 'mc-e-srv-cl' },
+    { label: 'Claude → 文件夹', nodes: ['mc-n-cl', 'mc-n-dir'], edge: 'mc-e-cl-dir' }
+  ];
+
+  var ALL_MC_NODES = ['mc-n-win', 'mc-n-srv', 'mc-n-cl', 'mc-n-dir', 'mc-n-db'];
+  var ALL_MC_EDGES = ['mc-e-win-srv', 'mc-e-srv-cl', 'mc-e-cl-dir', 'mc-e-db-win'];
+
+  function fitShotFrame() {
+    if (!shotCol || !shotFrame) return;
+    var rect = shotCol.getBoundingClientRect();
+    var availW = Math.max(0, rect.width - 20);
+    var availH = Math.max(0, rect.height - 20);
+    if (availW <= 0 || availH <= 0) return;
+    var scale = Math.min(availW / 1440, availH / 860);
+    shotFrame.style.width = Math.floor(1440 * scale) + 'px';
+    shotFrame.style.height = Math.floor(860 * scale) + 'px';
+  }
+
+  window.addEventListener('resize', function () {
+    if (currentSlide === 1) fitShotFrame();
+  });
+
+  function setStep(idx) {
+    currentStep = idx;
+    shotImgs.forEach(function (img, i) {
+      img.classList.toggle('active', i === idx);
+    });
+    stepItems.forEach(function (btn, i) {
+      btn.classList.toggle('active', i === idx);
+      btn.setAttribute('aria-selected', i === idx ? 'true' : 'false');
+    });
+    stepCounter.textContent = '步骤 ' + (idx + 1) + ' / 4';
+
+    rings.forEach(function (el, i) { el.classList.toggle('active', i === idx); });
+
+    var meta = STEP_META[idx];
+    chainLabel.textContent = meta.label;
+
+    ALL_MC_NODES.forEach(function (id) {
+      var node = document.getElementById(id);
+      if (node) node.classList.toggle('hl', meta.nodes.indexOf(id) !== -1);
+    });
+    ALL_MC_EDGES.forEach(function (id) {
+      var edge = document.getElementById(id);
+      if (!edge) return;
+      var active = id === meta.edge;
+      edge.classList.toggle('hl', active);
+      edge.setAttribute('marker-end', active ? 'url(#mc-arr-hl)' : 'url(#mc-arr)');
+    });
+  }
+
+  stepItems.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      stopAutoPlay();
+      setStep(parseInt(btn.getAttribute('data-step'), 10));
+    });
+  });
+
+  function stopAutoPlay() {
+    if (autoTimer !== null) {
+      clearInterval(autoTimer);
+      autoTimer = null;
+    }
+    btnAutoPlay.classList.remove('playing');
+    playLabel.textContent = '自动播放';
+    playIcon.innerHTML = '<polygon points="6 4 20 12 6 20 6 4"/>';
+  }
+
+  function startAutoPlay() {
+    stopAutoPlay();
+    btnAutoPlay.classList.add('playing');
+    playLabel.textContent = '暂停播放';
+    playIcon.innerHTML = '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>';
+    autoTimer = setInterval(function () {
+      setStep((currentStep + 1) % 4);
+    }, 3200);
+  }
+
+  btnAutoPlay.addEventListener('click', function () {
+    if (autoTimer !== null) {
+      stopAutoPlay();
+    } else {
+      startAutoPlay();
+    }
+  });
+
+  /* ===== Slide 03: Before / After Master + Per-Card Toggle ===== */
+  var visCards = Array.prototype.slice.call(document.querySelectorAll('.vis-card'));
+  var toggleAllBefore = document.getElementById('toggleAllBefore');
+  var toggleAllAfter = document.getElementById('toggleAllAfter');
+  var cardStates = ['before', 'before', 'before', 'before'];
+
+  function renderCard(index) {
+    var card = visCards[index];
+    var state = cardStates[index];
+    var isAfter = state === 'after';
+    card.classList.toggle('is-before', !isAfter);
+    card.classList.toggle('is-after', isAfter);
+    var pill = card.querySelector('.pill-label');
+    if (pill) pill.textContent = isAfter ? '修之后' : '修之前';
+  }
+
+  function syncMasterSwitch() {
+    var allBefore = cardStates.every(function (s) { return s === 'before'; });
+    var allAfter = cardStates.every(function (s) { return s === 'after'; });
+    toggleAllBefore.classList.toggle('active-before', allBefore);
+    toggleAllAfter.classList.toggle('active-after', allAfter);
+  }
+
+  function setAllCards(state) {
+    cardStates = [state, state, state, state];
+    visCards.forEach(function (_, i) { renderCard(i); });
+    syncMasterSwitch();
+  }
+
+  toggleAllBefore.addEventListener('click', function () { setAllCards('before'); });
+  toggleAllAfter.addEventListener('click', function () { setAllCards('after'); });
+
+  visCards.forEach(function (card, idx) {
+    function flip() {
+      cardStates[idx] = cardStates[idx] === 'before' ? 'after' : 'before';
+      renderCard(idx);
+      syncMasterSwitch();
+    }
+    card.addEventListener('click', flip);
+    card.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        flip();
+      }
+    });
+  });
+
+  /* ===== Slide 04: PM Verification Checklist & localStorage ===== */
+  var STORAGE_KEY = 't3_clone_pm_review_v1';
+  var CHECK_ITEMS = [
+    { task: '让它新建 hello.txt，写一句话', look: '文件在不在，内容对不对' },
+    { task: '让它写一篇长文并保存，中途点停止', look: '是否马上停，写了一半的还在不在' },
+    { task: '接着问：刚才做到哪了', look: '只汇报进度，不接着写' },
+    { task: '让它运行 date 命令', look: '能不能看到它跑了什么、结果是什么' },
+    { task: '关掉应用，重新打开', look: '刚才的对话还在不在' }
+  ];
+  var VERDICT_TEXT = { pass: '通过', fail: '不通过', unsure: '没法判断' };
+
+  var reviewState = {
+    verdicts: ['', '', '', '', ''],
+    notes: ['', '', '', '', ''],
+    worstError: ''
+  };
+
+  var checkRows = Array.prototype.slice.call(document.querySelectorAll('.check-row'));
+  var judgedCount = document.getElementById('judgedCount');
+  var worstError = document.getElementById('worstError');
+  var btnCopy = document.getElementById('btnCopy');
+  var copyLabel = document.getElementById('copyLabel');
+  var copyIcon = document.getElementById('copyIcon');
+  var btnReset = document.getElementById('btnReset');
+  var copyResetTimer = null;
+
+  function loadReview() {
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      var parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.verdicts) && parsed.verdicts.length === 5) {
+        reviewState.verdicts = parsed.verdicts.map(function (v) {
+          return (v === 'pass' || v === 'fail' || v === 'unsure') ? v : '';
+        });
+      }
+      if (parsed && Array.isArray(parsed.notes) && parsed.notes.length === 5) {
+        reviewState.notes = parsed.notes.map(function (s) { return typeof s === 'string' ? s : ''; });
+      }
+      if (parsed && typeof parsed.worstError === 'string') {
+        reviewState.worstError = parsed.worstError;
+      }
+    } catch (e) {}
+  }
+
+  function saveReview() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(reviewState));
+    } catch (e) {}
+  }
+
+  function renderReview() {
+    var judged = 0;
+    checkRows.forEach(function (row, idx) {
+      var v = reviewState.verdicts[idx];
+      if (v) judged++;
+      var btns = row.querySelectorAll('.v-btn');
+      Array.prototype.forEach.call(btns, function (b) {
+        var val = b.getAttribute('data-v');
+        b.classList.toggle('sel-pass', v === 'pass' && val === 'pass');
+        b.classList.toggle('sel-fail', v === 'fail' && val === 'fail');
+        b.classList.toggle('sel-unsure', v === 'unsure' && val === 'unsure');
+        b.setAttribute('aria-pressed', v === val ? 'true' : 'false');
+      });
+      var input = row.querySelector('.note-input');
+      if (input && input.value !== reviewState.notes[idx]) {
+        input.value = reviewState.notes[idx];
+      }
+    });
+    judgedCount.textContent = '已判 ' + judged + ' / 5 项';
+    if (worstError.value !== reviewState.worstError) {
+      worstError.value = reviewState.worstError;
+    }
+  }
+
+  checkRows.forEach(function (row, idx) {
+    var btns = row.querySelectorAll('.v-btn');
+    Array.prototype.forEach.call(btns, function (b) {
+      b.addEventListener('click', function () {
+        var val = b.getAttribute('data-v');
+        reviewState.verdicts[idx] = reviewState.verdicts[idx] === val ? '' : val;
+        saveReview();
+        renderReview();
+      });
+    });
+    var input = row.querySelector('.note-input');
+    input.addEventListener('input', function () {
+      reviewState.notes[idx] = input.value;
+      saveReview();
+    });
+  });
+
+  worstError.addEventListener('input', function () {
+    reviewState.worstError = worstError.value;
+    saveReview();
+  });
+
+  btnReset.addEventListener('click', function () {
+    reviewState = {
+      verdicts: ['', '', '', '', ''],
+      notes: ['', '', '', '', ''],
+      worstError: ''
+    };
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch (e) {}
+    renderReview();
+  });
+
+  function buildCopyText() {
+    var judged = reviewState.verdicts.filter(Boolean).length;
+    var lines = ['t3-clone 验收结果（已判 ' + judged + '/5 项）', ''];
+    CHECK_ITEMS.forEach(function (item, i) {
+      var v = reviewState.verdicts[i];
+      var vLabel = v ? VERDICT_TEXT[v] : '未判';
+      var note = (reviewState.notes[i] || '').trim();
+      lines.push((i + 1) + '. ' + item.task + '（看：' + item.look + '）');
+      lines.push('   判定：' + vLabel);
+      if (note) {
+        lines.push('   看到了什么：' + note);
+      }
+    });
+    lines.push('');
+    var worst = (reviewState.worstError || '').trim();
+    lines.push('最不能接受的一种错：' + (worst || '（未填写）'));
+    return lines.join('\n');
+  }
+
+  function showCopiedFeedback() {
+    btnCopy.classList.add('copied');
+    copyLabel.textContent = '已复制';
+    copyIcon.innerHTML = '<polyline points="20 6 9 17 4 12"/>';
+    if (copyResetTimer) clearTimeout(copyResetTimer);
+    copyResetTimer = setTimeout(function () {
+      btnCopy.classList.remove('copied');
+      copyLabel.textContent = '复制验收结果';
+      copyIcon.innerHTML = '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>';
+    }, 2200);
+  }
+
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    var ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch (e) {
+      ok = false;
+    }
+    document.body.removeChild(ta);
+    if (ok) showCopiedFeedback();
+  }
+
+  btnCopy.addEventListener('click', function () {
+    var text = buildCopyText();
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(text).then(showCopiedFeedback).catch(function () {
+        fallbackCopy(text);
+      });
+    } else {
+      fallbackCopy(text);
+    }
+  });
+
+  /* ===== Init ===== */
+  loadReview();
+  renderReview();
+  setStep(0);
+  setAllCards('before');
+  showSlide(parseHash(), false);
+})();
+</script>
+</body>
+</html>

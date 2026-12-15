@@ -8,6 +8,7 @@ const ROOT = join(import.meta.dirname, "..");
 const DIR = join(ROOT, "docs/log");
 const SLUG = "libaoming/t3-clone";
 const REPO = `https://github.com/${SLUG}`;
+const PAGES = "https://libaoming.github.io/t3-clone";
 const BLOCK = /<!-- github:start -->[\s\S]*<!-- github:end -->/;
 
 const run = (cmd, args) =>
@@ -85,7 +86,11 @@ const rows = days.map((name) => {
   const summary = text.match(/^> (.+)$/m)?.[1] ?? "";
   const cover = text.match(/!\[[^\]]*\]\(([^)]+)\)/)?.[1];
   const image = cover ? `<a href="${name}"><img src="${cover}" width="360" alt="${title}"></a>` : "";
-  return `| ${image} | **[${title}](${name})**<br>${name.slice(0, 10)}<br><br>${summary} |`;
+  const date = name.slice(0, 10);
+  const explain = existsSync(join(ROOT, "docs/explain", `${date}.html`))
+    ? `<br><br>[▶ 互动讲解](${PAGES}/explain/${date}.html)`
+    : "";
+  return `| ${image} | **[${title}](${name})**<br>${date}<br><br>${summary}${explain} |`;
 });
 const index = join(DIR, "README.md");
 const indexText = readFileSync(index, "utf8");
