@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -11,9 +11,20 @@ const FAKE_CLAUDE = path.join(import.meta.dir, "fixtures/fake-claude.sh");
 const WEB_ORIGIN = "http://127.0.0.1:5173";
 
 const running: Bun.Subprocess[] = [];
+const pidFiles: string[] = [];
 
 afterEach(() => {
   for (const proc of running.splice(0)) proc.kill("SIGKILL");
+  // 测试失败时也不残留假 claude 的进程
+  for (const file of pidFiles.splice(0)) {
+    for (const pid of readPids(file)) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // 进程已退出
+      }
+    }
+  }
 });
 
 function freePort(): Promise<number> {
@@ -28,11 +39,12 @@ function freePort(): Promise<number> {
 }
 
 /** 从真实入口启动 server，使用临时数据库和假 claude */
-async function startServer() {
+async function startServer(mode = "hang") {
   const port = await freePort();
   const dir = mkdtempSync(path.join(os.tmpdir(), "t3-clone-test-"));
   const dbPath = path.join(dir, "data.db");
   const pidFile = path.join(dir, "pids.txt");
+  pidFiles.push(pidFile);
   const proc = Bun.spawn([process.execPath, SERVER_ENTRY], {
     env: {
       ...process.env,
@@ -40,6 +52,7 @@ async function startServer() {
       T3_CLONE_DB_PATH: dbPath,
       T3_CLONE_CLAUDE_BIN: FAKE_CLAUDE,
       FAKE_CLAUDE_PIDS: pidFile,
+      FAKE_CLAUDE_MODE: mode,
     },
     stdout: "ignore",
     stderr: "pipe",
@@ -102,6 +115,8 @@ describe("来源校验", () => {
 async function startRunningTurn(server: Awaited<ReturnType<typeof startServer>>) {
   const ws = connect(server.port, WEB_ORIGIN);
   const send = (message: ClientMessage) => ws.send(JSON.stringify(message));
+  // 在发消息前就开始监听，避免回合结束得太快而漏收
+  const ended = turnEnd(ws);
   const threadId = await new Promise<string>((resolve, reject) => {
     ws.addEventListener("error", () => reject(new Error("连接失败")));
     ws.addEventListener("message", (event) => {
@@ -115,9 +130,27 @@ async function startRunningTurn(server: Awaited<ReturnType<typeof startServer>>)
       if (message.type === "error") reject(new Error(message.message));
     });
   });
-  const pids = readFileSync(server.pidFile, "utf8").trim().split("\n").map(Number);
-  expect(pids.filter(isAlive)).toHaveLength(2);
-  return { ws, send, threadId, pids };
+  return { send, threadId, ended, pids: readPids(server.pidFile) };
+}
+
+type TurnEnd = Extract<ServerMessage, { type: "turn.completed" | "turn.error" }>;
+
+function turnEnd(ws: WebSocket): Promise<TurnEnd> {
+  return new Promise((resolve) => {
+    ws.addEventListener("message", (event) => {
+      const message = JSON.parse(String(event.data)) as ServerMessage;
+      if (message.type === "turn.completed" || message.type === "turn.error") resolve(message);
+    });
+  });
+}
+
+function within<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  return Promise.race([promise, Bun.sleep(ms).then(() => null)]);
+}
+
+function readPids(file: string): number[] {
+  if (!existsSync(file)) return [];
+  return readFileSync(file, "utf8").split("\n").map(Number).filter((pid) => pid > 0);
 }
 
 function isAlive(pid: number): boolean {
@@ -138,6 +171,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
   test(`${signal} 关停：保存已有输出，不留后代进程`, async () => {
     const server = await startServer();
     const { pids } = await startRunningTurn(server);
+    expect(pids.filter(isAlive)).toHaveLength(3);
 
     const startedAt = Date.now();
     server.proc.kill(signal);
@@ -162,17 +196,47 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
   }, 15000);
 }
 
-test("点停止后回合及时结束，不留后代进程", async () => {
-  const server = await startServer();
-  const { ws, send, threadId, pids } = await startRunningTurn(server);
-  const completed = new Promise<boolean>((resolve) => {
-    ws.addEventListener("message", (event) => {
-      const message = JSON.parse(String(event.data)) as ServerMessage;
-      if (message.type === "turn.completed") resolve(message.message.meta?.cancelled === true);
-    });
-    setTimeout(() => resolve(false), 2000);
-  });
+for (const [mode, limit] of [["hang", 1500], ["stubborn", 3500]] as const) {
+  test(`点停止（${mode}）：保存已有输出，不留后代进程`, async () => {
+    const server = await startServer(mode);
+    const { send, threadId, ended, pids } = await startRunningTurn(server);
+    expect(pids.filter(isAlive)).toHaveLength(3);
+    send({ type: "turn.cancel", threadId });
+
+    const end = await within(ended, limit);
+    expect(end?.type).toBe("turn.completed");
+    expect(end?.message?.content).toBe("partial work");
+    expect(end?.message?.meta?.cancelled).toBe(true);
+    expect(end?.thread.status).toBe("idle");
+    expect(await waitUntilDead(pids)).toEqual([]);
+  }, 15000);
+}
+
+test("回合正常结束：不挂住，有意留下的后台进程继续运行", async () => {
+  const server = await startServer("background");
+  const { ended, pids } = await startRunningTurn(server);
+  const end = await within(ended, 2000);
+  expect(end?.type).toBe("turn.completed");
+  // 后台进程在回合结束后还会写 stdout，管道若已关闭它就会写入失败而退出
+  await Bun.sleep(1500);
+  expect(pids).toHaveLength(1);
+  expect(pids.filter(isAlive)).toEqual(pids);
+}, 15000);
+
+test("claude 被外部信号杀死时报错，并保留已有输出", async () => {
+  const server = await startServer("crash");
+  const { ended } = await startRunningTurn(server);
+  const end = await within(ended, 2000);
+  expect(end?.type).toBe("turn.error");
+  expect(end?.thread.status).toBe("error");
+  expect(end?.message?.content).toBe("partial work");
+}, 15000);
+
+test("claude 已退出但后代还在时点停止，仍会清理后代", async () => {
+  const server = await startServer("crash-child");
+  const { send, threadId, ended, pids } = await startRunningTurn(server);
+  await Bun.sleep(100);
   send({ type: "turn.cancel", threadId });
-  expect(await completed).toBe(true);
+  expect((await within(ended, 2000))?.message?.meta?.cancelled).toBe(true);
   expect(await waitUntilDead(pids)).toEqual([]);
 }, 15000);

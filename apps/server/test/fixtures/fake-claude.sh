@@ -1,10 +1,41 @@
 #!/bin/sh
-# 假的 claude CLI：输出一段文本后挂起，不产生真实调用。
-# 故意留下两个后代进程，模拟正在执行的工具：一个占着 stdout，一个不占。
+# 假的 claude CLI，不产生真实调用。行为由 FAKE_CLAUDE_MODE 决定：
+#   hang（默认） 输出文本后挂起，留下两个后代：一个占着 stdout，一个不占
+#   stubborn     同 hang，但忽略 SIGTERM，只能强杀
+#   background   正常结束，留下一个稍后还会写 stdout 的后台进程
+#   crash        输出文本后被 SIGKILL 杀死
+#   crash-child  同 crash，但留下一个占着 stdout 的后代
+emit() {
+  echo '{"type":"system","subtype":"init","session_id":"fake-session","model":"fake-model"}'
+  echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"partial work"}}}'
+}
+
+case "$FAKE_CLAUDE_MODE" in
+  background)
+    # 写失败就退出：管道被关掉时，有的进程收到 SIGPIPE，有的只看到写入报错
+    (sleep 1; echo late && echo late && exec sleep 30) &
+    echo $! >> "$FAKE_CLAUDE_PIDS"
+    emit
+    echo '{"type":"result","subtype":"success","result":"partial work","is_error":false}'
+    exit 0
+    ;;
+  crash)
+    emit
+    kill -9 $$
+    ;;
+  crash-child)
+    sleep 30 &
+    echo $! >> "$FAKE_CLAUDE_PIDS"
+    emit
+    kill -9 $$
+    ;;
+  stubborn) trap '' TERM ;;
+esac
+
+echo $$ >> "$FAKE_CLAUDE_PIDS"
 sleep 30 &
 echo $! >> "$FAKE_CLAUDE_PIDS"
 sleep 30 >/dev/null 2>&1 &
 echo $! >> "$FAKE_CLAUDE_PIDS"
-echo '{"type":"system","subtype":"init","session_id":"fake-session","model":"fake-model"}'
-echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"partial work"}}}'
+emit
 wait

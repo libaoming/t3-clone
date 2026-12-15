@@ -222,7 +222,7 @@ export class AgentRunner {
     this.activeRuns.set(threadId, run);
 
     run.settled = handle.done
-      .then(({ exitCode }) => {
+      .then(({ exitCode, signal }) => {
         this.activeRuns.delete(threadId);
 
         // 线程如果在执行期间已被用户删除，直接静默收尾
@@ -258,13 +258,13 @@ export class AgentRunner {
         };
 
         const failed =
-          !run.cancelled && (run.resultIsError || (exitCode !== null && exitCode !== 0));
+          !run.cancelled && (run.resultIsError || signal !== null || exitCode !== 0);
 
         if (failed) {
           const errorDetail =
             run.resultText?.trim() ||
             run.stderr.trim() ||
-            `Claude CLI 异常退出（code=${exitCode}）`;
+            `Claude CLI 异常退出（code=${exitCode}, signal=${signal}）`;
 
           const erroredThread = this.store.updateThreadRuntime(threadId, {
             status: "error",

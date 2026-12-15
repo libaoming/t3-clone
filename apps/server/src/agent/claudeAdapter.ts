@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import readline from "node:readline";
+import type { Readable } from "node:stream";
 import type { PermissionMode, ToolCallBlock } from "@t3-clone/shared";
 
 export interface ClaudeRunOptions {
@@ -63,6 +64,16 @@ function formatToolResultContent(content: unknown): string {
   return truncate(JSON.stringify(content, null, 2));
 }
 
+/**
+ * 解除解析回调，继续读取但丢弃内容。
+ * 不能直接关掉读端，否则留在后台的进程会写入失败而退出。
+ */
+function discardOutput(stream: Readable | null) {
+  if (!stream || stream.destroyed) return;
+  stream.removeAllListeners("data");
+  stream.resume();
+}
+
 function truncate(text: string): string {
   if (text.length <= MAX_TOOL_OUTPUT_CHARS) return text;
   return `${text.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n…（输出过长，已截断）`;
@@ -103,6 +114,9 @@ export function spawnClaudeTurn(options: ClaudeRunOptions): ClaudeRunHandle {
     detached: process.platform !== "win32",
   });
 
+  let finished = false;
+  let lines: readline.Interface | undefined;
+
   if (child.stderr) {
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk: string) => {
@@ -112,12 +126,12 @@ export function spawnClaudeTurn(options: ClaudeRunOptions): ClaudeRunHandle {
 
   // 按行读取 stdout 的 NDJSON，天然处理 TCP/Pipe 拆包与粘包问题
   if (child.stdout) {
-    const rl = readline.createInterface({
+    lines = readline.createInterface({
       input: child.stdout,
       crlfDelay: Infinity,
     });
 
-    rl.on("line", (rawLine) => {
+    lines.on("line", (rawLine) => {
       const line = rawLine.trim();
       if (!line) return;
 
@@ -147,7 +161,8 @@ export function spawnClaudeTurn(options: ClaudeRunOptions): ClaudeRunHandle {
   };
 
   const cancel = () => {
-    if (cancelled || child.exitCode !== null || child.signalCode !== null) return;
+    // claude 自己退出后，后代可能还在，所以只看回合是否已收尾
+    if (cancelled || finished) return;
     cancelled = true;
     killGroup("SIGTERM");
     killTimer = setTimeout(() => killGroup("SIGKILL"), KILL_GRACE_MS);
@@ -160,12 +175,20 @@ export function spawnClaudeTurn(options: ClaudeRunOptions): ClaudeRunHandle {
     let drainTimer: ReturnType<typeof setTimeout> | undefined;
 
     const finish = (exitCode: number | null, signal: NodeJS.Signals | null) => {
+      if (finished) return;
+      finished = true;
       clearTimeout(killTimer);
       clearTimeout(drainTimer);
       // 只在用户取消时清理后代；正常结束的回合可能有意留下后台进程
-      if (cancelled) killGroup("SIGKILL");
-      child.stdout?.destroy();
-      child.stderr?.destroy();
+      if (cancelled) {
+        killGroup("SIGKILL");
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+      } else {
+        lines?.close();
+        discardOutput(child.stdout);
+        discardOutput(child.stderr);
+      }
       resolve({ exitCode, signal });
     };
 
