@@ -286,13 +286,21 @@ describe("停止后再发消息", () => {
     send({ type: "turn.cancel", threadId });
     await within(ended, 1500);
     const secondEnded = turnEnd(ws);
+    // 等第二轮真的输出了内容再停，否则停止前的进度不确定
+    const secondDelta = new Promise<true>((resolve) => {
+      ws.addEventListener("message", (event) => {
+        if ((JSON.parse(String(event.data)) as ServerMessage).type === "turn.delta") resolve(true);
+      });
+    });
     await sendAndReadPrompt(server, send, threadId, "第二件事");
+    expect(await within(secondDelta, 2000)).toBe(true);
     send({ type: "turn.cancel", threadId });
     expect((await within(secondEnded, 3500))?.message?.meta?.cancelled).toBe(true);
 
     const prompt = await sendAndReadPrompt(server, send, threadId, "现在呢");
     expect(prompt).toContain("用户的要求：hi");
     expect(prompt).toContain("用户的要求：第二件事");
+    expect(prompt).toContain("partial work");
   }, 15000);
 
   test("上一轮正常结束时，原样发送用户的话", async () => {
