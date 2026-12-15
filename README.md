@@ -10,6 +10,8 @@
 
 ---
 
+**[Daily updates / 更新日志](docs/log/README.md)** (in Chinese): what changed each day, linked to commits and issues.
+
 ## Architecture
 
 ```text

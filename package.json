@@ -13,6 +13,7 @@
     "dev:web": "bun --filter @t3-clone/web dev",
     "dev:desktop": "bun --filter @t3-clone/desktop dev",
     "dev": "bun run scripts/dev.mjs",
+    "log": "bun run scripts/update-log.mjs",
     "test": "bun --filter @t3-clone/server test",
     "typecheck": "bun --filter '*' typecheck"
   }
