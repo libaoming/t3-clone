@@ -8,6 +8,7 @@ import type {
 } from "@t3-clone/shared";
 import type { Store } from "../db";
 import { spawnClaudeTurn, type ClaudeRunHandle } from "./claudeAdapter";
+import { withStopNote } from "./stopNote";
 
 interface ActiveRun {
   threadId: string;
@@ -171,7 +172,8 @@ export class AgentRunner {
 
     const handle = spawnClaudeTurn({
       cwd: project.path,
-      prompt,
+      // 最后一条是刚写入的当前消息
+      prompt: withStopNote(prompt, this.store.listMessages(threadId).slice(0, -1)),
       sessionId: thread.sessionId,
       permissionMode,
       onInit: ({ sessionId, model }) => {
@@ -272,15 +274,13 @@ export class AgentRunner {
             model: run.model ?? null,
           });
 
-          let savedMsg;
-          if (finalContent || run.blocks.length > 0) {
-            savedMsg = this.store.appendMessage(
-              threadId,
-              "assistant",
-              finalContent || errorDetail,
-              { id: messageId, blocks: run.blocks, meta },
-            ).message;
-          }
+          // 没有输出也要留下记录，否则这条用户消息会被当成“应用被强杀”
+          const savedMsg = this.store.appendMessage(
+            threadId,
+            "assistant",
+            finalContent || errorDetail,
+            { id: messageId, blocks: run.blocks, meta: { ...meta, failed: true } },
+          ).message;
 
           this.broadcast({
             type: "turn.error",
@@ -326,6 +326,10 @@ export class AgentRunner {
             ? `无法启动 Claude CLI：${err.message}`
             : "启动 Claude CLI 失败";
 
+        const { message } = this.store.appendMessage(threadId, "assistant", errorMsg, {
+          id: messageId,
+          meta: { failed: true },
+        });
         const erroredThread = this.store.updateThreadRuntime(threadId, {
           status: "error",
         });
@@ -335,6 +339,7 @@ export class AgentRunner {
           threadId,
           error: errorMsg,
           thread: erroredThread,
+          message,
         });
       });
   }

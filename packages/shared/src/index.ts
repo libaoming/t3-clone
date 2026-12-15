@@ -50,6 +50,8 @@ export interface MessageMeta {
   durationMs?: number;
   costUsd?: number;
   cancelled?: boolean;
+  /** 回合异常失败，claude 可能没有记下这一轮 */
+  failed?: boolean;
 }
 
 export interface ThreadMessage {

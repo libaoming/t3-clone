@@ -39,7 +39,7 @@ function freePort(): Promise<number> {
 }
 
 /** 从真实入口启动 server，使用临时数据库和假 claude */
-async function startServer(mode = "hang") {
+async function startServer(mode = "hang", claudeBin = FAKE_CLAUDE) {
   const port = await freePort();
   const dir = mkdtempSync(path.join(os.tmpdir(), "t3-clone-test-"));
   const dbPath = path.join(dir, "data.db");
@@ -50,7 +50,7 @@ async function startServer(mode = "hang") {
       ...process.env,
       T3_CLONE_PORT: String(port),
       T3_CLONE_DB_PATH: dbPath,
-      T3_CLONE_CLAUDE_BIN: FAKE_CLAUDE,
+      T3_CLONE_CLAUDE_BIN: claudeBin,
       FAKE_CLAUDE_PIDS: pidFile,
       FAKE_CLAUDE_MODE: mode,
     },
@@ -126,11 +126,11 @@ async function startRunningTurn(server: Awaited<ReturnType<typeof startServer>>)
         send({ type: "thread.create", projectId: message.project.id });
       if (message.type === "thread.created")
         send({ type: "message.send", threadId: message.thread.id, content: "hi" });
-      if (message.type === "turn.delta") resolve(message.threadId);
+      if (message.type === "turn.delta" || message.type === "turn.error") resolve(message.threadId);
       if (message.type === "error") reject(new Error(message.message));
     });
   });
-  return { send, threadId, ended, pids: readPids(server.pidFile) };
+  return { ws, send, threadId, ended, pids: readPids(server.pidFile) };
 }
 
 type TurnEnd = Extract<ServerMessage, { type: "turn.completed" | "turn.error" }>;
@@ -230,6 +230,7 @@ test("claude 被外部信号杀死时报错，并保留已有输出", async () =
   expect(end?.type).toBe("turn.error");
   expect(end?.thread.status).toBe("error");
   expect(end?.message?.content).toBe("partial work");
+  expect(end?.message?.meta?.failed).toBe(true);
 }, 15000);
 
 test("claude 已退出但后代还在时点停止，仍会清理后代", async () => {
@@ -240,3 +241,79 @@ test("claude 已退出但后代还在时点停止，仍会清理后代", async (
   expect((await within(ended, 2000))?.message?.meta?.cancelled).toBe(true);
   expect(await waitUntilDead(pids)).toEqual([]);
 }, 15000);
+
+/** 假 claude 每轮实际收到的提示词 */
+function readPrompts(pidFile: string): string[] {
+  return readFileSync(`${pidFile}.prompts`, "utf8").split("\0").slice(0, -1);
+}
+
+/** 再发一条消息，等假 claude 收到后返回它拿到的提示词 */
+async function sendAndReadPrompt(
+  server: Awaited<ReturnType<typeof startServer>>,
+  send: (message: ClientMessage) => void,
+  threadId: string,
+  content: string,
+) {
+  const before = readPrompts(server.pidFile).length;
+  send({ type: "message.send", threadId, content });
+  for (let i = 0; i < 40 && readPrompts(server.pidFile).length === before; i++) await Bun.sleep(50);
+  return readPrompts(server.pidFile)[before];
+}
+
+describe("停止后再发消息", () => {
+  test("告诉 claude 上一轮被停止、停在哪里，且不能自行接着做", async () => {
+    const server = await startServer();
+    const { send, threadId, ended } = await startRunningTurn(server);
+    send({ type: "turn.cancel", threadId });
+    await within(ended, 1500);
+
+    const prompt = await sendAndReadPrompt(server, send, threadId, "刚才做到哪了");
+    expect(prompt).toStartWith("刚才做到哪了");
+    expect(prompt).toContain("被停止");
+    expect(prompt).toContain("不要接着做");
+    expect(prompt).toContain("用户的要求：hi");
+    expect(prompt).toContain("partial work");
+    // 界面和数据库只保留用户的原话
+    const db = new Database(server.dbPath);
+    const last = db.query("SELECT content FROM messages WHERE role='user' ORDER BY rowid DESC").get();
+    db.close();
+    expect(last).toEqual({ content: "刚才做到哪了" });
+  }, 15000);
+
+  test("连续停止两轮，两轮都要说明", async () => {
+    const server = await startServer();
+    const { ws, send, threadId, ended } = await startRunningTurn(server);
+    send({ type: "turn.cancel", threadId });
+    await within(ended, 1500);
+    const secondEnded = turnEnd(ws);
+    await sendAndReadPrompt(server, send, threadId, "第二件事");
+    send({ type: "turn.cancel", threadId });
+    expect((await within(secondEnded, 3500))?.message?.meta?.cancelled).toBe(true);
+
+    const prompt = await sendAndReadPrompt(server, send, threadId, "现在呢");
+    expect(prompt).toContain("用户的要求：hi");
+    expect(prompt).toContain("用户的要求：第二件事");
+  }, 15000);
+
+  test("上一轮正常结束时，原样发送用户的话", async () => {
+    const server = await startServer("background");
+    const { send, threadId, ended } = await startRunningTurn(server);
+    await within(ended, 2000);
+    expect(await sendAndReadPrompt(server, send, threadId, "下一件事")).toBe("下一件事");
+  }, 15000);
+});
+
+for (const [name, mode, bin] of [
+  ["没有输出就失败", "silent-fail", FAKE_CLAUDE],
+  ["claude 启动不了", "hang", "/nonexistent/claude"],
+] as const) {
+  test(`${name}：留下失败记录，不当成用户停止`, async () => {
+    const server = await startServer(mode, bin);
+    const { ended } = await startRunningTurn(server);
+    const end = await within(ended, 2000);
+    expect(end?.type).toBe("turn.error");
+    expect(end?.message?.content).toBeTruthy();
+    expect(end?.message?.meta?.failed).toBe(true);
+    expect(end?.message?.meta?.cancelled).toBeUndefined();
+  }, 15000);
+}

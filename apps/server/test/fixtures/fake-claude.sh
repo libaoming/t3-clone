@@ -4,7 +4,11 @@
 #   stubborn     同 hang，但忽略 SIGTERM，只能强杀
 #   background   正常结束，留下一个稍后还会写 stdout 的后台进程
 #   crash        输出文本后被 SIGKILL 杀死
+#   silent-fail  没有任何输出就失败
 #   crash-child  同 crash，但留下一个占着 stdout 的后代
+# 记下每轮实际收到的提示词（第 2 个参数），以 NUL 分隔
+printf '%s\0' "$2" >> "$FAKE_CLAUDE_PIDS.prompts"
+
 emit() {
   echo '{"type":"system","subtype":"init","session_id":"fake-session","model":"fake-model"}'
   echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"partial work"}}}'
@@ -22,6 +26,10 @@ case "$FAKE_CLAUDE_MODE" in
   crash)
     emit
     kill -9 $$
+    ;;
+  silent-fail)
+    echo 'network down' >&2
+    exit 1
     ;;
   crash-child)
     sleep 30 &
