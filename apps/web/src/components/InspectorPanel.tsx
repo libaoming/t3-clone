@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Activity, Database, GitBranch, Radio } from "lucide-react";
+import { AGENT_LABELS } from "@t3-clone/shared";
 import type {
   ClientMessage,
   ProjectSummary,
@@ -138,7 +139,9 @@ export function InspectorPanel({
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-zinc-500">Claude Session (--resume)</dt>
+                  <dt className="text-zinc-500">
+                    {AGENT_LABELS[selectedThread.provider]} Session
+                  </dt>
                   <dd className="break-all text-zinc-300">
                     {selectedThread.sessionId ?? "尚未建立会话"}
                   </dd>

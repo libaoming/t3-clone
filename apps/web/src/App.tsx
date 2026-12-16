@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Monitor, PanelRight } from "lucide-react";
 import type {
+  AgentProvider,
   ClientMessage,
   MessageBlock,
   PermissionMode,
@@ -77,6 +78,9 @@ export function App() {
   const [streamingByThread, setStreamingByThread] = useState<
     Record<string, StreamingTurnState>
   >({});
+  const [pendingSendByThread, setPendingSendByThread] = useState<
+    Record<string, boolean>
+  >({});
 
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
     null,
@@ -101,15 +105,16 @@ export function App() {
     setWireLogs((prev) => [entry, ...prev].slice(0, 50));
   };
 
-  const sendCommand = (command: ClientMessage) => {
+  const sendCommand = (command: ClientMessage): boolean => {
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       setErrorBanner("WebSocket 尚未连接，无法发送命令");
-      return;
+      return false;
     }
     setErrorBanner(null);
     ws.send(JSON.stringify(command));
     appendLog("out", command);
+    return true;
   };
 
   useEffect(() => {
@@ -200,6 +205,12 @@ export function App() {
                 delete next[msg.threadId];
                 return next;
               });
+              setPendingSendByThread((prev) => {
+                if (!prev[msg.threadId]) return prev;
+                const next = { ...prev };
+                delete next[msg.threadId];
+                return next;
+              });
               setSelectedThreadId((curr) =>
                 curr === msg.threadId ? null : curr,
               );
@@ -229,6 +240,12 @@ export function App() {
               break;
 
             case "turn.started":
+              setPendingSendByThread((prev) => {
+                if (!prev[msg.threadId]) return prev;
+                const next = { ...prev };
+                delete next[msg.threadId];
+                return next;
+              });
               setThreads((prev) =>
                 prev.map((t) => (t.id === msg.thread.id ? msg.thread : t)),
               );
@@ -290,6 +307,12 @@ export function App() {
               break;
 
             case "turn.completed":
+              setPendingSendByThread((prev) => {
+                if (!prev[msg.threadId]) return prev;
+                const next = { ...prev };
+                delete next[msg.threadId];
+                return next;
+              });
               setStreamingByThread((prev) => {
                 const next = { ...prev };
                 delete next[msg.threadId];
@@ -311,6 +334,12 @@ export function App() {
               break;
 
             case "turn.error":
+              setPendingSendByThread((prev) => {
+                if (!prev[msg.threadId]) return prev;
+                const next = { ...prev };
+                delete next[msg.threadId];
+                return next;
+              });
               setStreamingByThread((prev) => {
                 const next = { ...prev };
                 delete next[msg.threadId];
@@ -334,6 +363,7 @@ export function App() {
               break;
 
             case "error":
+              setPendingSendByThread({});
               setErrorBanner(msg.message);
               break;
           }
@@ -344,6 +374,7 @@ export function App() {
 
       ws.addEventListener("close", () => {
         setStatus("disconnected");
+        setPendingSendByThread({});
         if (!closedByCleanup) {
           reconnectTimer = window.setTimeout(connect, 1500);
         }
@@ -378,6 +409,9 @@ export function App() {
   const activeStreamingTurn = selectedThread
     ? (streamingByThread[selectedThread.id] ?? null)
     : null;
+  const activePendingSend = selectedThread
+    ? Boolean(pendingSendByThread[selectedThread.id])
+    : false;
 
   const handleAddProjectClick = async () => {
     if (!desktopBridge) return;
@@ -403,7 +437,7 @@ export function App() {
             T3 Clone
           </span>
           <span className="rounded-full border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-400">
-            M3 Claude Agent
+            Claude + Codex
           </span>
         </div>
 
@@ -448,8 +482,10 @@ export function App() {
       </header>
 
       {errorBanner && (
-        <div className="flex items-center justify-between border-b border-rose-500/30 bg-rose-500/10 px-5 py-2 text-xs text-rose-300">
-          <span className="truncate">{errorBanner}</span>
+        <div className="flex items-start justify-between border-b border-rose-500/30 bg-rose-500/10 px-5 py-2 text-xs text-rose-300">
+          <span className="min-w-0 whitespace-pre-wrap break-words">
+            {errorBanner}
+          </span>
           <button
             type="button"
             onClick={() => setErrorBanner(null)}
@@ -501,22 +537,30 @@ export function App() {
           thread={selectedThread}
           messages={activeMessages}
           streamingTurn={activeStreamingTurn}
+          isPendingSend={activePendingSend}
           connected={status === "connected"}
           onCreateThread={(projectId) =>
             sendCommand({ type: "thread.create", projectId })
           }
+          onSetProvider={(threadId: string, provider: AgentProvider) => {
+            sendCommand({ type: "thread.setProvider", threadId, provider });
+          }}
           onSendMessage={(
             threadId: string,
             content: string,
             permissionMode: PermissionMode,
-          ) =>
-            sendCommand({
-              type: "message.send",
-              threadId,
-              content,
-              permissionMode,
-            })
-          }
+          ) => {
+            if (
+              sendCommand({
+                type: "message.send",
+                threadId,
+                content,
+                permissionMode,
+              })
+            ) {
+              setPendingSendByThread((prev) => ({ ...prev, [threadId]: true }));
+            }
+          }}
           onCancelTurn={(threadId) =>
             sendCommand({ type: "turn.cancel", threadId })
           }

@@ -9,6 +9,7 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
+import { AGENT_LABELS } from "@t3-clone/shared";
 import type { ProjectSummary, ThreadSummary } from "@t3-clone/shared";
 
 interface SidebarProps {
@@ -247,6 +248,15 @@ export function Sidebar({
                                 <MessageSquare className="h-3 w-3 shrink-0 opacity-60" />
                                 <span className="truncate text-xs">
                                   {thread.title}
+                                </span>
+                                <span
+                                  className={`ml-auto shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                    thread.provider === "codex"
+                                      ? "bg-emerald-500/15 text-emerald-300"
+                                      : "bg-indigo-500/15 text-indigo-300"
+                                  }`}
+                                >
+                                  {AGENT_LABELS[thread.provider]}
                                 </span>
                               </button>
                             )}
