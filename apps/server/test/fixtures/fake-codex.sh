@@ -9,6 +9,7 @@
 #   expired     登录过期：反复重连，报错里没有 missing bearer
 #   exit-error  只报了 error，没有 turn.failed 就以非零退出
 #   fail-linger 报告失败后迟迟不退出
+#   linger      答完以后迟迟不退出，留下一个有意放在后台的命令
 #   cmd-fail    命令还没结束，回合就失败
 #   usage-limit 说了一半后额度用完
 #   lost-session 续接旧会话时找不到，换新会话则正常
@@ -73,6 +74,16 @@ case "$FAKE_CODEX_MODE" in
     echo $$ >> "$FAKE_CLAUDE_PIDS"
     say item_1 "partial work"
     echo '{"type":"turn.failed","error":{"message":"stream broke"}}'
+    exec sleep 30
+    ;;
+  linger)
+    set -m
+    sleep 30 >/dev/null 2>&1 &
+    echo $! >> "$FAKE_CLAUDE_PIDS"
+    set +m
+    echo $$ >> "$FAKE_CLAUDE_PIDS"
+    say item_1 "all done"
+    echo '{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}}'
     exec sleep 30
     ;;
   cmd-fail)

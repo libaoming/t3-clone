@@ -69,6 +69,18 @@ describe("接入 Codex", () => {
     expect(JSON.stringify(end?.message)).not.toContain("harmless config warning");
   }, 15000);
 
+  test("答完以后它迟迟不退出：几秒内显示完成，有意留在后台的命令不动", async () => {
+    const server = await startCodex("linger");
+    const { ended } = await startRunningTurn(server, "codex");
+    const end = await within(ended, 5000);
+    expect(end?.type).toBe("turn.completed");
+    expect(end?.message?.content).toBe("all done");
+    expect(end?.message?.meta?.cancelled).toBeUndefined();
+    const [command, codex] = readPids(server.pidFile);
+    expect(await waitUntilDead([codex!])).toEqual([]);
+    expect(isAlive(command!)).toBe(true);
+  }, 15000);
+
   test("第二句话续接同一个会话，权限模式对应到 Codex 的沙箱", async () => {
     const server = await startCodex("ok", { codexModel: "some-model" });
     const { ws, send, threadId, ended } = await startRunningTurn(server, "codex");

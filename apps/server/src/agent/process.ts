@@ -5,6 +5,8 @@ import type { AgentRunHandle } from "./types";
 
 /** 取消后等待 agent 自行退出的时间，超时则强杀 */
 const KILL_GRACE_MS = 2000;
+/** agent 报告回合结束后，留给它保存会话、自行退出的时间 */
+const EXIT_GRACE_MS = 1000;
 /** agent 退出后，等待管道里剩余输出的时间 */
 const DRAIN_MS = 300;
 
@@ -125,7 +127,7 @@ export function spawnAgentProcess(options: {
   stdin?: string;
   onEvent: (event: Record<string, unknown>) => void;
   onStderr?: (chunk: string) => void;
-}): AgentRunHandle {
+}): AgentRunHandle & { finishSoon: () => void } {
   // 清除可能干扰子进程运行的宿主环境变量
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
@@ -169,6 +171,7 @@ export function spawnAgentProcess(options: {
 
   let cancelled = false;
   let killTimer: ReturnType<typeof setTimeout> | undefined;
+  let exitTimer: ReturnType<typeof setTimeout> | undefined;
 
   const signalAgent = (signal: NodeJS.Signals) => {
     if (!child.pid) return;
@@ -186,6 +189,7 @@ export function spawnAgentProcess(options: {
     // agent 自己退出后，后代可能还在，所以只看回合是否已收尾
     if (cancelled || finished) return;
     cancelled = true;
+    clearTimeout(exitTimer);
     killCommands();
     // 留 2 秒让 agent 保存会话，之后才能续聊。代价：它若在这期间启动新命令又立刻自己退出，
     // 那条命令会漏掉
@@ -198,6 +202,18 @@ export function spawnAgentProcess(options: {
     }, KILL_GRACE_MS);
   };
 
+  /**
+   * 回合已经结束，agent 却可能几十秒后才退出，这期间界面一直显示“正在执行”。
+   * 所以催它退出。只结束它自己，不动它有意留在后台的命令。
+   */
+  const finishSoon = () => {
+    if (cancelled || finished || exitTimer) return;
+    exitTimer = setTimeout(() => {
+      child.kill("SIGTERM");
+      exitTimer = setTimeout(() => child.kill("SIGKILL"), KILL_GRACE_MS);
+    }, EXIT_GRACE_MS);
+  };
+
   const done = new Promise<{
     exitCode: number | null;
     signal: NodeJS.Signals | null;
@@ -208,6 +224,7 @@ export function spawnAgentProcess(options: {
       if (finished) return;
       finished = true;
       clearTimeout(killTimer);
+      clearTimeout(exitTimer);
       clearTimeout(drainTimer);
       // 只在取消时清理后代；正常结束的回合可能有意留下后台进程
       if (cancelled) {
@@ -233,5 +250,5 @@ export function spawnAgentProcess(options: {
     child.once("close", finish);
   });
 
-  return { pid: child.pid, cancel, done };
+  return { pid: child.pid, cancel, finishSoon, done };
 }

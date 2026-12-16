@@ -143,11 +143,13 @@ export function spawnCodexTurn(options: AgentRunOptions): AgentRunHandle {
         case "turn.failed": {
           const error = event.error as { message?: unknown } | undefined;
           settle(String(error?.message ?? lastError ?? "没有说明原因"));
+          handle.finishSoon();
           break;
         }
 
         case "turn.completed":
           settle();
+          handle.finishSoon();
           break;
       }
     },
