@@ -34,7 +34,7 @@
 
 - [x] **M1: Monorepo Skeleton & Desktop Shell** — Bun workspace (`shared` / `server` / `web` / `desktop`), HTTP + WebSocket local server, Electron secure preload bridge (`contextIsolation` + `sandbox`), native directory picker, and live protocol wire log.
 - [x] **M2: Data Model & SQLite Persistence** — `projects` / `threads` / `messages` schema with `bun:sqlite` (WAL mode), sidebar project-thread navigation, and persistent chat workbench.
-- [ ] **M3: Coding Agent Integration** _(code complete, human acceptance in progress)_ — One adapter interface for the local `claude` and `codex` CLIs, streaming text & tool call cards, and turn cancellation.
+- [x] **M3: Coding Agent Integration** — One adapter interface for the local `claude` and `codex` CLIs, streaming text & tool call cards, and turn cancellation.
 - [ ] **M4: Git Worktree Isolation & Diff Panel** — Per-thread isolated `git worktree` creation, branch management, and live workspace diff review.
 - [ ] **M5: Multi-Thread Concurrency & Approval State Machine** — Concurrent agent execution, thread lifecycle states, and human-in-the-loop tool approvals.
 - [ ] **M6: Polish & Embedded Terminal** — Integrated PTY terminal, command palette shortcuts, session restore, and theming.
