@@ -172,6 +172,7 @@ export function spawnAgentProcess(options: {
   let cancelled = false;
   let killTimer: ReturnType<typeof setTimeout> | undefined;
   let exitTimer: ReturnType<typeof setTimeout> | undefined;
+  let urgedToExit = false;
 
   const signalAgent = (signal: NodeJS.Signals) => {
     if (!child.pid) return;
@@ -210,6 +211,7 @@ export function spawnAgentProcess(options: {
   const finishSoon = () => {
     if (cancelled || finished || exitTimer) return;
     exitTimer = setTimeout(() => {
+      urgedToExit = true;
       signalAgent("SIGTERM");
       exitTimer = setTimeout(() => signalAgent("SIGKILL"), KILL_GRACE_MS);
     }, EXIT_GRACE_MS);
@@ -227,6 +229,8 @@ export function spawnAgentProcess(options: {
       clearTimeout(killTimer);
       clearTimeout(exitTimer);
       clearTimeout(drainTimer);
+      // 外壳先退出时，里面的 agent 可能还在
+      if (urgedToExit) signalAgent("SIGKILL");
       // 只在取消时清理后代；正常结束的回合可能有意留下后台进程
       if (cancelled) {
         signalAgent("SIGKILL");

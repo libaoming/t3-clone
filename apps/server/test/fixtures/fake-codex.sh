@@ -87,7 +87,7 @@ case "$FAKE_CODEX_MODE" in
     echo $! >> "$FAKE_CLAUDE_PIDS"
     say item_1 "all done"
     echo '{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}}'
-    trap '' TERM
+    # 外壳收到 SIGTERM 就先退出，留下不理会 SIGTERM 的子进程
     wait
     ;;
   cmd-fail)
