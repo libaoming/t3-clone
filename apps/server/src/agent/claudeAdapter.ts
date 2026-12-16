@@ -168,14 +168,15 @@ function handleRawClaudeEvent(
 
   // 5. 最终结果汇总事件（耗时、费用、终态文本）
   if (type === "result") {
+    const isError = Boolean(raw.is_error) || String(raw.subtype).startsWith("error");
+    const text = typeof raw.result === "string" ? raw.result : undefined;
     options.onResult?.({
-      resultText:
-        typeof raw.result === "string" ? explainClaudeError(raw.result) : undefined,
+      resultText: text && isError ? explainClaudeError(text) : text,
       durationMs:
         typeof raw.duration_ms === "number" ? raw.duration_ms : undefined,
       costUsd:
         typeof raw.total_cost_usd === "number" ? raw.total_cost_usd : undefined,
-      isError: Boolean(raw.is_error) || raw.subtype === "error",
+      isError,
       sessionId:
         typeof raw.session_id === "string" ? raw.session_id : undefined,
     });

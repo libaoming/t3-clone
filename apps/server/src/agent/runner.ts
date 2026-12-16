@@ -12,6 +12,7 @@ import {
 import type { Store } from "../db";
 import { spawnClaudeTurn } from "./claudeAdapter";
 import { spawnCodexTurn } from "./codexAdapter";
+import { killLeftoverAgent, processStartTime } from "./process";
 import { withStopNote } from "./stopNote";
 import type { AgentRunHandle, AgentRunOptions } from "./types";
 
@@ -39,6 +40,8 @@ interface ActiveRun {
   durationMs?: number;
   costUsd?: number;
   resultText?: string;
+  /** agent 已报告结果，之后再停止也不改变这一轮的成败 */
+  hasResult: boolean;
   resultIsError: boolean;
   stderr: string;
 }
@@ -71,19 +74,30 @@ export class AgentRunner {
   cancelTurn(threadId: string): boolean {
     const run = this.activeRuns.get(threadId);
     if (!run) return false;
-    run.cancelledBy ??= "user";
-    run.handle.cancel();
+    this.stop(run, "user");
     return true;
+  }
+
+  private stop(run: ActiveRun, by: "user" | "app") {
+    if (!run.hasResult) run.cancelledBy ??= by;
+    run.handle.cancel();
+  }
+
+  /**
+   * 应用上次被强行杀掉时，agent 可能还在背后干活。重开后要等人点“继续”，所以先结束它们。
+   * 只能在确认没有另一个服务在运行后调用。
+   */
+  killLeftovers() {
+    for (const { pid, startedAt } of this.store.takeAgentProcesses()) {
+      killLeftoverAgent(pid, startedAt);
+    }
   }
 
   /** 中止所有回合，并等待它们把已有输出写入数据库 */
   async shutdown(): Promise<void> {
     this.stopping = true;
     const runs = [...this.activeRuns.values()];
-    for (const run of runs) {
-      run.cancelledBy ??= "app";
-      run.handle.cancel();
-    }
+    for (const run of runs) this.stop(run, "app");
     await Promise.race([
       Promise.all(runs.map((run) => run.settled)),
       new Promise((resolve) => setTimeout(resolve, SHUTDOWN_TIMEOUT_MS)),
@@ -136,6 +150,7 @@ export class AgentRunner {
       blocks: [],
       sessionId: thread.sessionId ?? undefined,
       model: thread.model ?? undefined,
+      hasResult: false,
       resultIsError: false,
       stderr: "",
     };
@@ -226,6 +241,9 @@ export class AgentRunner {
         });
       },
       onResult: (summary) => {
+        // 停止过程中冒出来的报错是停止造成的，不算失败
+        if (run.cancelledBy) return;
+        run.hasResult = true;
         if (summary.sessionId) run.sessionId = summary.sessionId;
         run.durationMs = summary.durationMs;
         run.costUsd = summary.costUsd;
@@ -239,23 +257,29 @@ export class AgentRunner {
 
     run.handle = handle;
     this.activeRuns.set(threadId, run);
+    const { pid } = handle;
+    const startedAt = pid ? processStartTime(pid) : null;
+    if (pid && startedAt) this.store.addAgentProcess(pid, startedAt);
 
     run.settled = handle.done
       .then(({ exitCode, signal }) => {
         this.activeRuns.delete(threadId);
+        if (pid) this.store.removeAgentProcess(pid);
 
         // 线程如果在执行期间已被用户删除，直接静默收尾
         if (!this.store.getThread(threadId)) return;
 
+        const failed = run.hasResult
+          ? run.resultIsError
+          : !run.cancelledBy && (signal !== null || exitCode !== 0);
+
         // 把还没收到 tool_result 的工具块标为完成或中止
         for (const block of run.blocks) {
           if (block.type === "tool_call" && block.status === "running") {
-            block.status = run.cancelledBy ? "error" : "done";
+            block.status = run.cancelledBy || failed ? "error" : "done";
           }
         }
 
-        const failed =
-          !run.cancelledBy && (run.resultIsError || signal !== null || exitCode !== 0);
         // 失败时 resultText 是报错，单独存进 meta.error，不当成回复
         const resultText = failed ? "" : run.resultText?.trim();
 

@@ -3,8 +3,13 @@
 # 行为由 FAKE_CODEX_MODE 决定：
 #   ok（默认）  一段文字、一条成功的命令、一条失败的命令、再一段文字
 #   hang        启动一个单独进程组的命令后挂起，和真 codex 一样
+#   stubborn    同 hang，但 codex 和命令都忽略 SIGTERM，命令还有自己的子进程
 #   bad-model   模型不可用
 #   no-login    没登录：反复重连，不退出
+#   expired     登录过期：反复重连，报错里没有 missing bearer
+#   exit-error  只报了 error，没有 turn.failed 就以非零退出
+#   fail-linger 报告失败后迟迟不退出
+#   cmd-fail    命令还没结束，回合就失败
 #   usage-limit 说了一半后额度用完
 #   truncated   没有收尾事件就正常退出
 # 记下每轮收到的参数和提示词，以 NUL 分隔
@@ -38,15 +43,43 @@ case "$FAKE_CODEX_MODE" in
     say item_1 "partial work"
     exit 0
     ;;
-  hang)
+  expired)
+    echo $$ >> "$FAKE_CLAUDE_PIDS"
+    for i in 2 3; do
+      echo '{"type":"error","message":"Reconnecting... '$i'/5 (unexpected status 401 Unauthorized: token expired)"}'
+    done
+    exec sleep 30
+    ;;
+  exit-error)
+    echo '{"type":"error","message":"You have hit your usage limit."}'
+    exit 1
+    ;;
+  fail-linger)
+    echo $$ >> "$FAKE_CLAUDE_PIDS"
     say item_1 "partial work"
+    echo '{"type":"turn.failed","error":{"message":"stream broke"}}'
+    exec sleep 30
+    ;;
+  cmd-fail)
+    echo '{"type":"item.started","item":{"id":"item_2","type":"command_execution","command":"date","status":"in_progress"}}'
+    echo '{"type":"turn.failed","error":{"message":"stream broke"}}'
+    exit 1
+    ;;
+  hang|stubborn)
     set -m
-    sleep 30 >/dev/null 2>&1 &
+    if [ "$FAKE_CODEX_MODE" = stubborn ]; then
+      trap '' TERM
+      sh -c 'trap "" TERM; sleep 30 & echo $! >> "$FAKE_CLAUDE_PIDS"; wait' >/dev/null 2>&1 &
+    else
+      sleep 30 >/dev/null 2>&1 &
+    fi
     cmd=$!
     set +m
     echo '{"type":"item.started","item":{"id":"item_2","type":"command_execution","command":"sleep 30","aggregated_output":"","exit_code":null,"status":"in_progress"}}'
     echo $$ >> "$FAKE_CLAUDE_PIDS"
     echo $cmd >> "$FAKE_CLAUDE_PIDS"
+    # 先记下进程号再输出，测试看到文字时一定能清理
+    say item_1 "partial work"
     wait
     ;;
   *)

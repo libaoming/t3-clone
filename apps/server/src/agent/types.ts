@@ -26,6 +26,7 @@ export interface AgentRunOptions {
 }
 
 export interface AgentRunHandle {
+  pid?: number;
   cancel: () => void;
   done: Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }>;
 }

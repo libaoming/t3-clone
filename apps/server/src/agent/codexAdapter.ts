@@ -13,20 +13,24 @@ const PERMISSION_ARGS: Record<PermissionMode, string[]> = {
 };
 
 const isLoginError = (message: string) =>
-  /\b401\b|unauthorized|not logged in|refresh token/i.test(message);
+  /missing bearer|401 unauthorized|not logged in|refresh token/i.test(message);
 
-/** 把 Codex 的报错写成“发生了什么，下一步做什么” */
+/** 把 Codex 的报错写成“发生了什么，下一步做什么”。判断可能出错，所以总是附上原始报错 */
 function explainCodexError(message: string): string {
+  const original = `原始报错：${message.slice(0, 500)}`;
   if (isLoginError(message)) {
-    return "Codex 没有登录，或登录已过期。请在终端运行 codex login，登录后重新发送。";
+    return `Codex 没有登录，或登录已过期。请在终端运行 codex login，登录后重新发送。${original}`;
   }
-  if (/model.*(not supported|not exist|not found)/i.test(message)) {
-    return `Codex 现在设置的模型不能用。请打开 ~/.codex/config.toml，把 model 换成账号可用的模型。原始报错：${message}`;
+  if (/\bmodel\b[^.]{0,80}(is not supported|does not exist)/i.test(message)) {
+    const where = process.env.T3_CLONE_CODEX_MODEL
+      ? "把启动时设置的 T3_CLONE_CODEX_MODEL"
+      : "打开 ~/.codex/config.toml，把 model";
+    return `Codex 现在设置的模型不能用。请${where} 换成账号可用的模型。${original}`;
   }
-  if (/usage limit|quota|rate limit/i.test(message)) {
-    return `Codex 的额度用完了，请等额度恢复后重新发送。原始报错：${message}`;
+  if (/usage limit|insufficient_quota|exceeded your current quota/i.test(message)) {
+    return `Codex 的额度用完了，请等额度恢复后重新发送。${original}`;
   }
-  return `Codex 出错了：${message}`;
+  return `Codex 出错了，可以重新发送试试。${original}`;
 }
 
 /**
@@ -51,8 +55,9 @@ export function spawnCodexTurn(options: AgentRunOptions): AgentRunHandle {
   const startedAt = Date.now();
   let settled = false;
   let lastError: string | undefined;
-  /** 上一个条目是文字时，下一段文字要另起一段 */
-  let afterText = false;
+  let loginErrors = 0;
+  /** 上一个条目的类型。连续两段同类文字之间要另起一段 */
+  let lastItemType: unknown;
 
   const settle = (error?: string) => {
     if (settled) return;
@@ -68,20 +73,17 @@ export function spawnCodexTurn(options: AgentRunOptions): AgentRunHandle {
     const id = String(item.id);
 
     if (item.type === "agent_message" || item.type === "reasoning") {
-      if (phase !== "item.completed" || typeof item.text !== "string") return;
-      if (item.type === "reasoning") {
-        options.onThinkingDelta?.(item.text);
-        afterText = false;
-      } else {
-        options.onTextDelta?.(afterText ? `\n\n${item.text}` : item.text);
-        afterText = true;
-      }
+      if (phase !== "item.completed" || typeof item.text !== "string" || !item.text) return;
+      const text = lastItemType === item.type ? `\n\n${item.text}` : item.text;
+      lastItemType = item.type;
+      if (item.type === "reasoning") options.onThinkingDelta?.(text);
+      else options.onTextDelta?.(text);
       return;
     }
 
     const tool = describeTool(item);
     if (!tool) return;
-    afterText = false;
+    lastItemType = item.type;
     options.onToolStart?.({ type: "tool_call", id, ...tool, status: "running" });
     if (phase === "item.completed") {
       options.onToolResult?.({
@@ -115,9 +117,12 @@ export function spawnCodexTurn(options: AgentRunOptions): AgentRunHandle {
           break;
 
         case "error":
-          lastError = String(event.message);
-          // 没登录时它会反复重连一分钟以上，直接告诉用户
-          if (/missing bearer/i.test(lastError)) {
+          if (typeof event.message !== "string" || !event.message) break;
+          lastError = event.message;
+          if (isLoginError(lastError)) loginErrors++;
+          // 没登录时它会反复重连一分钟以上，直接告诉用户。
+          // 登录过期时它可能自己刷新成功，所以第二次才算
+          if (/missing bearer/i.test(lastError) || loginErrors >= 2) {
             settle(lastError);
             handle.cancel();
           }
@@ -137,10 +142,11 @@ export function spawnCodexTurn(options: AgentRunOptions): AgentRunHandle {
   });
 
   return {
+    pid: handle.pid,
     cancel: handle.cancel,
     done: handle.done.then((result) => {
       // 没有收尾事件就退出，不能当成完成
-      if (result.exitCode === 0) settle(lastError ?? "回合没有正常结束，请重新发送");
+      if (lastError || result.exitCode === 0) settle(lastError ?? "回合没有正常结束");
       return result;
     }),
   };

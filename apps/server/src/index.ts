@@ -268,6 +268,8 @@ process.on("SIGINT", () => void shutdown());
 process.on("SIGTERM", () => void shutdown());
 
 server.listen(PORT, HOST, () => {
+  // 占到端口才说明没有另一个服务在用这些 agent
+  runner.killLeftovers();
   console.log(`[server] T3-clone local server listening on http://${HOST}:${PORT}`);
   console.log(`[server] WebSocket endpoint ready at ws://${HOST}:${PORT}/ws`);
   console.log(`[server] SQLite database: ${store.dbPath}`);

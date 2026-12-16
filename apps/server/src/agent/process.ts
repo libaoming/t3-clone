@@ -25,16 +25,28 @@ function discardOutput(stream: Readable | null) {
   stream.resume();
 }
 
-/**
- * 找出不在 rootPid 进程组里的后代，返回可以直接传给 process.kill 的目标。
- * codex 把每条命令放进单独的进程组，只结束它自己的组，命令会留在后台继续跑。
- */
-function findDetachedDescendants(rootPid: number): number[] {
-  const table = execFileSync("ps", ["-axo", "pid=,ppid=,pgid="], {
+/** 向进程或进程组（负数）发信号，已经不存在就忽略 */
+function sendSignal(target: number, signal: NodeJS.Signals) {
+  try {
+    process.kill(target, signal);
+  } catch {
+    // 进程已经不存在
+  }
+}
+
+function runPs(args: string[]): string {
+  return execFileSync("ps", args, {
     encoding: "utf8",
     timeout: 1000,
     maxBuffer: 16 * 1024 * 1024,
-  })
+    stdio: ["ignore", "pipe", "ignore"],
+    env: { ...process.env, LC_ALL: "C" },
+  });
+}
+
+/** 找出不在 rootPid 进程组里的后代，返回可以直接传给 process.kill 的目标 */
+function findDetachedDescendants(rootPid: number): number[] {
+  const table = runPs(["-axo", "pid=,ppid=,pgid="])
     .trim()
     .split("\n")
     .map((line) => line.trim().split(/\s+/).map(Number) as [number, number, number]);
@@ -57,6 +69,48 @@ function findDetachedDescendants(rootPid: number): number[] {
     targets.add(descendants.has(pgid) ? -pgid : pid);
   }
   return [...targets];
+}
+
+/**
+ * 结束 agent 启动的、不在它自己进程组里的命令。
+ * codex 把每条命令放进单独的进程组，只结束它自己的组，命令会留在后台继续跑。
+ *
+ * 先冻结再查找，直到没有新发现，这样查找期间谁也逃不掉；然后直接强杀，
+ * 不给命令收尾的机会，因为恢复运行就可能再启动新命令。agent 自己保持冻结。
+ */
+function killDetachedCommands(rootPid: number) {
+  sendSignal(-rootPid, "SIGSTOP");
+  const frozen = new Set<number>();
+  try {
+    for (let round = 0; round < 5; round++) {
+      const fresh = findDetachedDescendants(rootPid).filter((target) => !frozen.has(target));
+      if (fresh.length === 0) break;
+      for (const target of fresh) {
+        sendSignal(target, "SIGSTOP");
+        frozen.add(target);
+      }
+    }
+  } catch {
+    // 查不到时至少结束已经找到的和 agent 自己
+  }
+  for (const target of frozen) sendSignal(target, "SIGKILL");
+}
+
+/** 进程的启动时间，和进程号一起用来确认还是同一个进程 */
+export function processStartTime(pid: number): string | null {
+  if (process.platform === "win32") return null;
+  try {
+    return runPs(["-o", "lstart=", "-p", String(pid)]).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/** 结束上次应用被强杀后留下的 agent 和它的命令。启动时间对不上说明进程号已被别人使用 */
+export function killLeftoverAgent(pid: number, startedAt: string) {
+  if (processStartTime(pid) !== startedAt) return;
+  killDetachedCommands(pid);
+  sendSignal(-pid, "SIGKILL");
 }
 
 /**
@@ -115,39 +169,31 @@ export function spawnAgentProcess(options: {
 
   let cancelled = false;
   let killTimer: ReturnType<typeof setTimeout> | undefined;
-  let detachedTargets: number[] = [];
 
-  const signalAll = (signal: NodeJS.Signals) => {
+  const signalAgent = (signal: NodeJS.Signals) => {
     if (!child.pid) return;
-    if (isWindows) {
-      child.kill(signal);
-      return;
-    }
-    for (const target of [-child.pid, ...detachedTargets]) {
-      try {
-        process.kill(target, signal);
-      } catch {
-        // 进程已经不存在
-      }
-    }
+    if (isWindows) child.kill(signal);
+    else sendSignal(-child.pid, signal);
+  };
+
+  /** agent 已经退出时进程号可能被别人使用，不能再按它查找后代 */
+  const killCommands = () => {
+    const alive = child.exitCode === null && child.signalCode === null;
+    if (child.pid && alive && !isWindows) killDetachedCommands(child.pid);
   };
 
   const cancel = () => {
     // agent 自己退出后，后代可能还在，所以只看回合是否已收尾
     if (cancelled || finished) return;
     cancelled = true;
-    if (child.pid && !isWindows) {
-      // 先冻结再查找，避免查找期间它又启动新命令
-      signalAll("SIGSTOP");
-      try {
-        detachedTargets = findDetachedDescendants(child.pid);
-      } catch {
-        // 查不到时至少结束它自己的进程组
-      }
-    }
-    signalAll("SIGTERM");
-    if (!isWindows) signalAll("SIGCONT");
-    killTimer = setTimeout(() => signalAll("SIGKILL"), KILL_GRACE_MS);
+    killCommands();
+    signalAgent("SIGTERM");
+    if (!isWindows) signalAgent("SIGCONT");
+    killTimer = setTimeout(() => {
+      // 不理会 SIGTERM 的 agent 可能又启动了新命令
+      killCommands();
+      signalAgent("SIGKILL");
+    }, KILL_GRACE_MS);
   };
 
   const done = new Promise<{
@@ -163,7 +209,7 @@ export function spawnAgentProcess(options: {
       clearTimeout(drainTimer);
       // 只在取消时清理后代；正常结束的回合可能有意留下后台进程
       if (cancelled) {
-        signalAll("SIGKILL");
+        signalAgent("SIGKILL");
         child.stdout?.destroy();
         child.stderr?.destroy();
       } else {
@@ -185,5 +231,5 @@ export function spawnAgentProcess(options: {
     child.once("close", finish);
   });
 
-  return { cancel, done };
+  return { pid: child.pid, cancel, done };
 }

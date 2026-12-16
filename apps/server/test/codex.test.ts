@@ -108,6 +108,35 @@ describe("接入 Codex", () => {
     expect(prompt).toContain("partial work");
   }, 15000);
 
+  test("Codex 和命令都不理会停止信号时，仍然全部停下", async () => {
+    const server = await startCodex("stubborn");
+    const { send, threadId, ended } = await startRunningTurn(server, "codex");
+    const pids = await waitForPids(server.pidFile, 3);
+    expect(pids.filter(isAlive)).toHaveLength(3);
+    send({ type: "turn.cancel", threadId });
+    expect((await within(ended, 3500))?.message?.meta?.cancelledBy).toBe("user");
+    expect(await waitUntilDead(pids)).toEqual([]);
+  }, 15000);
+
+  for (const provider of ["codex", "claude"] as const) {
+    test(`应用被强行杀掉再打开：${provider} 不会在背后接着干`, async () => {
+      const server = await startServer("hang", FAKE_CLAUDE, { codexMode: "hang" });
+      const { threadId } = await startRunningTurn(server, provider);
+      const pids = await waitForPids(server.pidFile, 2);
+      server.proc.kill("SIGKILL");
+      await server.proc.exited;
+
+      const again = await startServer("hang", FAKE_CLAUDE, { codexMode: "hang", dir: server.dir });
+      expect(await waitUntilDead(pids)).toEqual([]);
+      const ws = connect(again.port, WEB_ORIGIN);
+      expect((await nextMessage(ws, "welcome")).threads[0]?.status).toBe("idle");
+      // 只有用户的话，没有回复：界面据此显示“继续”
+      const messages = await loadMessages(ws, (m) => ws.send(JSON.stringify(m)), threadId);
+      expect(messages.map((m) => m.role)).toEqual(["user"]);
+      expect(readList(`${server.pidFile}.prompts`)).toHaveLength(1);
+    }, 15000);
+  }
+
   test("关掉应用再打开：对话还在，标成应用中断，不自动接着做", async () => {
     const server = await startCodex("hang");
     const { threadId } = await startRunningTurn(server, "codex");
@@ -137,6 +166,8 @@ describe("出错要写明原因和下一步", () => {
     ["没安装", "ok", { codexBin: "/nonexistent/codex" }, ["没有找到 Codex", "安装"]],
     ["模型不可用", "bad-model", {}, ["x-model", "config.toml"]],
     ["额度用完", "usage-limit", {}, ["额度", "usage limit"]],
+    ["登录过期", "expired", {}, ["没有登录", "token expired"]],
+    ["只报错、没有收尾事件", "exit-error", {}, ["额度", "usage limit"]],
     ["没有收尾就退出", "truncated", {}, ["没有正常结束"]],
   ] as const) {
     test(name, async () => {
@@ -152,12 +183,31 @@ describe("出错要写明原因和下一步", () => {
     }, 15000);
   }
 
-  test("已经输出的内容和错误原因都保留", async () => {
+  test("已经输出的内容和错误原因都保留，重新读取也在", async () => {
     const server = await startCodex("usage-limit");
+    const { ws, send, threadId, ended } = await startRunningTurn(server, "codex");
+    await within(ended, 3000);
+    const saved = (await loadMessages(ws, send, threadId))[1];
+    expect(saved?.content).toBe("partial work");
+    expect(saved?.meta?.error).toContain("额度");
+  }, 15000);
+
+  test("已经失败以后才点停止：仍然显示失败，不当成完成", async () => {
+    const server = await startCodex("fail-linger");
+    const { send, threadId, ended } = await startRunningTurn(server, "codex");
+    await Bun.sleep(300);
+    send({ type: "turn.cancel", threadId });
+    const end = await within(ended, 3000);
+    expect(end?.type).toBe("turn.error");
+    expect(end?.message?.meta?.error).toContain("stream broke");
+    expect(end?.message?.meta?.cancelled).toBeUndefined();
+  }, 15000);
+
+  test("回合失败时，没做完的命令不显示成完成", async () => {
+    const server = await startCodex("cmd-fail");
     const { ended } = await startRunningTurn(server, "codex");
     const end = await within(ended, 3000);
-    expect(end?.message?.content).toBe("partial work");
-    expect(end?.message?.meta?.error).toContain("额度");
+    expect(end?.message?.blocks).toMatchObject([{ type: "tool_call", status: "error" }]);
   }, 15000);
 
   test("项目文件夹不在了：说文件夹的问题，不说没安装", async () => {
@@ -204,5 +254,8 @@ describe("一个对话固定一个 agent", () => {
     const ws = connect(again.port, WEB_ORIGIN);
     const welcome = await nextMessage(ws, "welcome");
     expect(welcome.threads[0]?.provider).toBe("claude");
+    const next = turnEnd(ws);
+    ws.send(JSON.stringify({ type: "message.send", threadId: welcome.threads[0]!.id, content: "hi" }));
+    expect((await within(next, 3000))?.message?.meta?.provider).toBe("claude");
   }, 15000);
 });

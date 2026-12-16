@@ -162,6 +162,11 @@ export class Store {
         created_at TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS agent_processes (
+        pid INTEGER PRIMARY KEY,
+        started_at TEXT NOT NULL
+      );
+
       CREATE INDEX IF NOT EXISTS idx_threads_project_updated
         ON threads(project_id, updated_at DESC);
 
@@ -187,6 +192,25 @@ export class Store {
     if (!cols.some((c) => c.name === column)) {
       this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
     }
+  }
+
+  /** 记下正在运行的 agent 进程，应用被强杀后重开时用来清理 */
+  addAgentProcess(pid: number, startedAt: string) {
+    this.db
+      .query("INSERT OR REPLACE INTO agent_processes (pid, started_at) VALUES (?, ?)")
+      .run(pid, startedAt);
+  }
+
+  removeAgentProcess(pid: number) {
+    this.db.query("DELETE FROM agent_processes WHERE pid = ?").run(pid);
+  }
+
+  takeAgentProcesses(): { pid: number; startedAt: string }[] {
+    return this.db
+      .query<{ pid: number; startedAt: string }, []>(
+        "DELETE FROM agent_processes RETURNING pid, started_at AS startedAt",
+      )
+      .all();
   }
 
   close() {
