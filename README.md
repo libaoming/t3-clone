@@ -34,7 +34,7 @@
 
 - [x] **M1: Monorepo Skeleton & Desktop Shell** — Bun workspace (`shared` / `server` / `web` / `desktop`), HTTP + WebSocket local server, Electron secure preload bridge (`contextIsolation` + `sandbox`), native directory picker, and live protocol wire log.
 - [x] **M2: Data Model & SQLite Persistence** — `projects` / `threads` / `messages` schema with `bun:sqlite` (WAL mode), sidebar project-thread navigation, and persistent chat workbench.
-- [ ] **M3: Coding Agent Integration** _(code complete, end-to-end check in progress)_ — Normalized event stream adapter connected to local `claude` CLI (`stream-json`), streaming text & tool call cards, and turn cancellation.
+- [ ] **M3: Coding Agent Integration** _(code complete, human acceptance in progress)_ — One adapter interface for the local `claude` and `codex` CLIs, streaming text & tool call cards, and turn cancellation.
 - [ ] **M4: Git Worktree Isolation & Diff Panel** — Per-thread isolated `git worktree` creation, branch management, and live workspace diff review.
 - [ ] **M5: Multi-Thread Concurrency & Approval State Machine** — Concurrent agent execution, thread lifecycle states, and human-in-the-loop tool approvals.
 - [ ] **M6: Polish & Embedded Terminal** — Integrated PTY terminal, command palette shortcuts, session restore, and theming.
@@ -56,7 +56,7 @@ This starts the local server (`http://127.0.0.1:4310`), Vite frontend (`http://1
 
 ```bash
 bun run typecheck   # Type-check all workspace packages
-bun run test        # Run server tests (uses a fake Claude CLI)
+bun run test        # Run server tests (uses fake Claude and Codex CLIs)
 bun run dev:server  # Run local HTTP + WebSocket server only
 bun run dev:web     # Run Vite frontend only
 bun run dev:desktop # Build & launch Electron shell

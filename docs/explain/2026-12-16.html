@@ -1,0 +1,1278 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=1280"><title>t3-clone · 2026-12-16 · 窗口里多了 Codex</title><style>
+  :root {
+    --bg: #F5F6F8;
+    --surface: #FFFFFF;
+    --ink: #18181B;
+    --ink-2: #52525B;
+    --ink-3: #71717A;
+    --border: #E5E7EB;
+    --accent: #4F46E5;
+    --accent-hover: #4338CA;
+    --accent-soft: #EEF2FF;
+    --accent-bd: #C7D2FE;
+    --accent-ink: #3730A3;
+    --accent-bar: #A5B4FC;
+    --red: #B91C1C;
+    --red-soft: #FEF2F2;
+    --red-bd: #FECACA;
+    --green: #047857;
+    --green-soft: #ECFDF5;
+    --green-bd: #A7F3D0;
+    --amber: #92400E;
+    --amber-soft: #FFFBEB;
+    --amber-bd: #FDE68A;
+    --return: #0284C7;
+    --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "SF Pro Text", "Helvetica Neue", sans-serif;
+    --mono: "SF Mono", Menlo, ui-monospace, monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    font-family: var(--font);
+    font-size: 13px;
+    background: var(--bg);
+    color: var(--ink);
+    display: flex;
+    flex-direction: column;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button {
+    font-family: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    border: 0;
+    background: none;
+    color: inherit;
+  }
+
+  input, textarea {
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--ink);
+  }
+
+  /* ===== Top Presentation Nav ===== */
+  .nav {
+    flex-shrink: 0;
+    height: 50px;
+    padding: 0 22px;
+    background: #14161A;
+    color: #FFFFFF;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .nav-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .nav-badge {
+    background: var(--accent);
+    color: #FFFFFF;
+    font-size: 13px;
+    font-weight: 700;
+    padding: 2px 9px;
+    border-radius: 99px;
+    white-space: nowrap;
+  }
+
+  .nav-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #F4F4F5;
+    white-space: nowrap;
+  }
+
+  .nav-steps {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .nav-tab {
+    padding: 6px 13px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    color: #A1A1AA;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    transition: background 0.14s ease-out, color 0.14s ease-out;
+  }
+
+  .nav-tab:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #FFFFFF;
+  }
+
+  .nav-tab.active {
+    background: #FFFFFF;
+    color: #18181B;
+    font-weight: 600;
+  }
+
+  .nav-tab .n {
+    font-family: var(--mono);
+    font-size: 13px;
+    opacity: 0.6;
+  }
+
+  .nav-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .nav-ctrl {
+    padding: 5px 10px;
+    border-radius: 7px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: #E4E4E7;
+    font-size: 13px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+    transition: background 0.14s ease-out, color 0.14s ease-out;
+  }
+
+  .nav-ctrl:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.14);
+    color: #FFFFFF;
+  }
+
+  .nav-ctrl:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  /* ===== Slide Viewport ===== */
+  .viewport {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .slide {
+    position: absolute;
+    inset: 0;
+    display: none;
+    overflow-y: auto;
+    padding: 20px 36px;
+  }
+
+  .slide.active {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .slide.full-embed {
+    padding: 16px 28px;
+    overflow: hidden;
+  }
+
+  .container {
+    width: 100%;
+    max-width: 1200px;
+    margin: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .slide-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    color: var(--accent-ink);
+  }
+
+  .h1 {
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.4px;
+    color: var(--ink);
+    line-height: 1.24;
+    margin-top: 3px;
+  }
+
+  .head-note {
+    font-size: 13px;
+    color: var(--ink-2);
+    text-align: right;
+    line-height: 1.45;
+    max-width: 440px;
+  }
+
+  /* ===== Bottom Bar ===== */
+  .conclusion-bar {
+    flex-shrink: 0;
+    background: #18181B;
+    color: #FFFFFF;
+    border-radius: 13px;
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+  }
+
+  .conclusion-bar p {
+    font-size: 14px;
+    color: #E4E4E7;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    line-height: 1.4;
+  }
+
+  .conclusion-bar b {
+    color: var(--accent-bar);
+    font-weight: 600;
+  }
+
+  .dot-sep {
+    color: #52525B;
+  }
+
+  .cta-btn {
+    flex-shrink: 0;
+    background: var(--accent);
+    color: #FFFFFF;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 8px 16px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 0.14s ease-out;
+  }
+
+  .cta-btn:hover {
+    background: var(--accent-hover);
+  }
+
+  /* ===== Slide 01: Architecture Diagram ===== */
+  .diagram-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 16px 22px 18px;
+    box-shadow: 0 4px 20px rgba(15, 23, 42, 0.045);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .diagram-legend {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #F1F2F5;
+  }
+
+  .legend-group {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    color: var(--ink-2);
+  }
+
+  .swatch {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    display: inline-block;
+  }
+
+  .swatch-existing {
+    background: #F1F5F9;
+    border: 1.5px solid #94A3B8;
+  }
+
+  .swatch-today {
+    background: var(--accent-soft);
+    border: 1.5px solid var(--accent);
+  }
+
+  .line-swatch {
+    width: 22px;
+    height: 0;
+    display: inline-block;
+    border-top: 2px solid #475569;
+  }
+
+  .line-swatch-ret {
+    border-top: 2px dashed var(--return);
+  }
+
+  .diagram-card svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .s1-meta-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .s1-mini-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 13px;
+    color: var(--ink-2);
+    line-height: 1.45;
+  }
+
+  .s1-mini-card strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .s1-mini-card.accent {
+    background: var(--accent-soft);
+    border-color: var(--accent-bd);
+    color: var(--accent-ink);
+  }
+
+  .s1-mini-card.accent strong {
+    color: var(--accent-ink);
+  }
+
+  .s1-icon-box {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: #F4F4F5;
+    color: #3F3F46;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .s1-mini-card.accent .s1-icon-box {
+    background: #FFFFFF;
+    color: var(--accent);
+  }
+
+  /* ===== Slide 02: Interactive Walkthrough ===== */
+  .s2-wrap {
+    width: 100%;
+    max-width: 1384px;
+    height: 100%;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+
+  .s2-head {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .s2-head-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .step-counter {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--ink-2);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 6px 12px;
+    border-radius: 8px;
+  }
+
+  .play-btn {
+    background: var(--surface);
+    border: 1px solid var(--accent-bd);
+    color: var(--accent-ink);
+    font-weight: 600;
+    font-size: 13px;
+    padding: 6px 14px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    transition: background 0.14s ease-out, color 0.14s ease-out, border-color 0.14s ease-out;
+  }
+
+  .play-btn:hover {
+    background: var(--accent-soft);
+  }
+
+  .play-btn.playing {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #FFFFFF;
+  }
+
+  .disclaimer-strip {
+    flex-shrink: 0;
+    background: var(--amber-soft);
+    border: 1px solid var(--amber-bd);
+    color: var(--amber);
+    border-radius: 10px;
+    padding: 7px 14px;
+    font-size: 13px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .s2-stage {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 7fr) minmax(330px, 3fr);
+    gap: 16px;
+    align-items: stretch;
+  }
+
+  .shot-col {
+    min-height: 0;
+    background: #111318;
+    border: 1px solid #27272A;
+    border-radius: 16px;
+    padding: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    box-shadow: 0 6px 24px rgba(15, 23, 42, 0.12);
+  }
+
+  .shot-frame {
+    position: relative;
+    width: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: 1440 / 860;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #181B22;
+  }
+
+  .shot-fallback {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    color: #A1A1AA;
+    font-size: 13px;
+    z-index: 0;
+    padding: 20px;
+    text-align: center;
+  }
+
+  .shot-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: fill;
+    display: none;
+    z-index: 1;
+  }
+
+  .shot-img.active {
+    display: block;
+  }
+
+  .ring-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+  }
+
+  .focus-ring {
+    position: absolute;
+    display: none;
+    border-radius: 10px;
+    border: 3px solid #818CF8;
+    box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.35), 0 0 18px rgba(79, 70, 229, 0.55);
+    animation: ringPulse 2s ease-in-out infinite;
+  }
+
+  .focus-ring.active {
+    display: block;
+  }
+
+  .focus-ring.ring-stop {
+    border-radius: 99px;
+    border-color: #F87171;
+    box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.35), 0 0 18px rgba(239, 68, 68, 0.55);
+  }
+
+  .ring-tag {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 8px);
+    background: #18181B;
+    color: #FFFFFF;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 7px;
+    white-space: nowrap;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  }
+
+  .focus-ring.ring-stop .ring-tag {
+    left: auto;
+    right: 0;
+    background: #991B1B;
+    border-color: #FCA5A5;
+  }
+
+  @keyframes ringPulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.62; }
+  }
+
+  .steps-col {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .mini-chain-card {
+    flex-shrink: 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 10px 12px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .mini-chain-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+  }
+
+  .mini-chain-head span {
+    color: var(--ink-3);
+  }
+
+  .mini-chain-head b {
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+
+  .mini-chain-card svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .mc-node rect {
+    fill: #F8FAFC;
+    stroke: #CBD5E1;
+    stroke-width: 1.4;
+    transition: fill 0.15s ease, stroke 0.15s ease;
+  }
+
+  .mc-node text {
+    fill: #475569;
+    font-size: 12px;
+    font-weight: 600;
+    transition: fill 0.15s ease;
+  }
+
+  .mc-node.hl rect {
+    fill: var(--accent-soft);
+    stroke: var(--accent);
+    stroke-width: 2;
+  }
+
+  .mc-node.hl text {
+    fill: var(--accent-ink);
+  }
+
+  .mc-edge {
+    stroke: #CBD5E1;
+    stroke-width: 1.8;
+    fill: none;
+    transition: stroke 0.15s ease, stroke-width 0.15s ease;
+  }
+
+  .mc-edge.hl {
+    stroke: var(--accent);
+    stroke-width: 2.8;
+  }
+
+  .step-list {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .step-item {
+    flex: 1;
+    text-align: left;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid transparent;
+    border-radius: 12px;
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+
+  .step-item:hover {
+    border-color: var(--accent-bd);
+    background: #FAFAFF;
+  }
+
+  .step-item.active {
+    background: var(--accent-soft);
+    border-color: var(--accent-bd);
+    border-left-color: var(--accent);
+    box-shadow: 0 2px 10px rgba(79, 70, 229, 0.08);
+  }
+
+  .step-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .step-num {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink-3);
+    background: #F4F4F5;
+    padding: 1px 7px;
+    border-radius: 6px;
+  }
+
+  .step-item.active .step-num {
+    background: var(--accent);
+    color: #FFFFFF;
+  }
+
+  .step-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .step-item.active .step-title {
+    color: var(--accent-ink);
+  }
+
+  .step-desc {
+    font-size: 13px;
+    color: var(--ink-2);
+    line-height: 1.42;
+  }
+
+  /* ===== Slide 03: Before/After 2x2 Cards ===== */
+  .seg {
+    display: inline-flex;
+    background: #E8EAEF;
+    border-radius: 10px;
+    padding: 3px;
+    gap: 3px;
+  }
+
+  .seg button {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-2);
+    padding: 6px 14px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+  }
+
+  .seg button.active-before {
+    background: var(--red);
+    color: #FFFFFF;
+    box-shadow: 0 1px 4px rgba(185, 28, 28, 0.25);
+  }
+
+  .seg button.active-after {
+    background: var(--green);
+    color: #FFFFFF;
+    box-shadow: 0 1px 4px rgba(4, 120, 87, 0.25);
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .vis-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 14px 16px;
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.035);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    cursor: pointer;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .vis-card:hover {
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.07);
+  }
+
+  .vis-card.is-before {
+    border-color: var(--red-bd);
+  }
+
+  .vis-card.is-after {
+    border-color: var(--green-bd);
+  }
+
+  .vis-head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+
+  .vis-num {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--accent-ink);
+    background: var(--accent-soft);
+    padding: 2px 8px;
+    border-radius: 6px;
+  }
+
+  .vis-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .state-pill {
+    margin-left: auto;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 2px 10px;
+    border-radius: 99px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+
+  .vis-card.is-before .state-pill {
+    background: var(--red-soft);
+    color: var(--red);
+    border: 1px solid var(--red-bd);
+  }
+
+  .vis-card.is-after .state-pill {
+    background: var(--green-soft);
+    color: var(--green);
+    border: 1px solid var(--green-bd);
+  }
+
+  .vis-svg-box {
+    border-radius: 12px;
+    padding: 8px 10px;
+    border: 1px solid #ECEEF2;
+    background: #F8F9FB;
+  }
+
+  .vis-card.is-before .vis-svg-box {
+    background: #FFFBFB;
+    border-color: #FEE2E2;
+  }
+
+  .vis-card.is-after .vis-svg-box {
+    background: #F7FDFB;
+    border-color: #D1FAE5;
+  }
+
+  .vis-svg-box svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .vis-card.is-before .svg-after { display: none; }
+  .vis-card.is-after .svg-before { display: none; }
+
+  .vis-cap {
+    font-size: 13px;
+    line-height: 1.42;
+    color: var(--ink-2);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .vis-cap-text {
+    flex: 1;
+  }
+
+  .vis-card.is-before .cap-after { display: none; }
+  .vis-card.is-after .cap-before { display: none; }
+
+  .vis-card.is-before .cap-before { color: var(--red); font-weight: 500; }
+  .vis-card.is-after .cap-after { color: var(--green); font-weight: 500; }
+
+  .vis-hint {
+    font-size: 13px;
+    color: var(--ink-3);
+    white-space: nowrap;
+  }
+
+  .audit-strip {
+    background: var(--surface);
+    border: 1px solid var(--accent-bd);
+    border-left: 4px solid var(--accent);
+    border-radius: 12px;
+    padding: 11px 16px;
+    font-size: 13px;
+    color: var(--ink-2);
+    line-height: 1.5;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .audit-strip strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .audit-icon {
+    color: var(--accent);
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+
+  /* ===== Slide 04: PM Checklist ===== */
+  .s4-status {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .progress-pill {
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-bd);
+    color: var(--accent-ink);
+    font-size: 13px;
+    font-weight: 700;
+    padding: 6px 14px;
+    border-radius: 99px;
+    font-family: var(--mono);
+  }
+
+  .reset-btn {
+    font-size: 13px;
+    color: var(--ink-3);
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .reset-btn:hover {
+    color: var(--ink);
+    border-color: #D4D4D8;
+  }
+
+  .s4-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr);
+    gap: 16px;
+    align-items: stretch;
+  }
+
+  .check-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .check-row {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-shadow: 0 1px 6px rgba(15, 23, 42, 0.03);
+  }
+
+  .check-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .check-info {
+    display: flex;
+    align-items: baseline;
+    gap: 9px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .check-idx {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--accent-ink);
+    background: var(--accent-soft);
+    padding: 1px 7px;
+    border-radius: 6px;
+    flex-shrink: 0;
+  }
+
+  .check-text {
+    font-size: 13.5px;
+    color: var(--ink);
+    line-height: 1.38;
+  }
+
+  .check-text strong {
+    font-weight: 600;
+  }
+
+  .check-look {
+    color: var(--ink-2);
+    font-size: 13px;
+  }
+
+  .verdict-group {
+    display: inline-flex;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .v-btn {
+    padding: 5px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: #F8F9FB;
+    color: var(--ink-2);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  }
+
+  .v-btn:hover {
+    border-color: #CBD5E1;
+    color: var(--ink);
+  }
+
+  .v-btn.sel-pass {
+    background: var(--green-soft);
+    border-color: var(--green);
+    color: var(--green);
+    font-weight: 700;
+  }
+
+  .v-btn.sel-fail {
+    background: var(--red-soft);
+    border-color: var(--red);
+    color: var(--red);
+    font-weight: 700;
+  }
+
+  .v-btn.sel-unsure {
+    background: var(--amber-soft);
+    border-color: #D97706;
+    color: var(--amber);
+    font-weight: 700;
+  }
+
+  .note-input {
+    width: 100%;
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 8px;
+    border: 1px solid #E4E4E7;
+    background: #FAFAFA;
+    outline: none;
+    transition: border-color 0.14s ease, background 0.14s ease;
+  }
+
+  .note-input:focus {
+    border-color: var(--accent);
+    background: #FFFFFF;
+  }
+
+  .side-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+
+  .side-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 13px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .side-card.why-card {
+    background: var(--accent-soft);
+    border-color: var(--accent-bd);
+    color: var(--accent-ink);
+  }
+
+  .side-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .why-card .side-title {
+    color: var(--accent-ink);
+  }
+
+  .why-text {
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--accent-ink);
+  }
+
+  .start-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .start-list li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--ink-2);
+    line-height: 1.4;
+  }
+
+  .start-num {
+    width: 20px;
+    height: 20px;
+    border-radius: 99px;
+    background: #F4F4F5;
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .code-pill {
+    font-family: var(--mono);
+    font-size: 13px;
+    background: #F4F4F5;
+    border: 1px solid #E4E4E7;
+    color: var(--ink);
+    padding: 1px 7px;
+    border-radius: 6px;
+  }
+
+  .worst-card {
+    flex: 1;
+  }
+
+  .worst-area {
+    flex: 1;
+    min-height: 92px;
+    width: 100%;
+    resize: none;
+    padding: 9px 11px;
+    border-radius: 9px;
+    border: 1px solid #E4E4E7;
+    background: #FAFAFA;
+    line-height: 1.5;
+    outline: none;
+    transition: border-color 0.14s ease, background 0.14s ease;
+  }
+
+  .worst-area:focus {
+    border-color: var(--accent);
+    background: #FFFFFF;
+  }
+
+  .copy-btn {
+    width: 100%;
+    padding: 12px 16px;
+    border-radius: 11px;
+    background: var(--accent);
+    color: #FFFFFF;
+    font-size: 14px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    box-shadow: 0 4px 14px rgba(79, 70, 229, 0.24);
+    transition: background 0.14s ease;
+  }
+
+  .copy-btn:hover {
+    background: var(--accent-hover);
+  }
+
+  .copy-btn.copied {
+    background: var(--green);
+    box-shadow: 0 4px 14px rgba(4, 120, 87, 0.24);
+  }
+
+  /* ===== Responsive for 1280x720 ===== */
+  @media (max-height: 780px), (max-width: 1320px) {
+    .slide { padding: 12px 24px; }
+    .slide.full-embed { padding: 10px 20px; }
+    .container { gap: 10px; }
+    .h1 { font-size: 22px; }
+    .diagram-card { padding: 12px 16px; gap: 8px; }
+    .s1-mini-card { padding: 9px 12px; }
+    .conclusion-bar { padding: 9px 16px; }
+    .vis-card { padding: 10px 13px; gap: 7px; }
+    .grid-2 { gap: 10px; }
+    .audit-strip { padding: 8px 14px; }
+    .check-row { padding: 7px 11px; gap: 5px; }
+    .check-list { gap: 6px; }
+    .note-input { height: 28px; }
+    .side-card { padding: 10px 12px; gap: 6px; }
+    .side-panel { gap: 8px; }
+    .worst-area { min-height: 62px; }
+    .copy-btn { padding: 9px 14px; }
+    .s2-wrap { gap: 8px; }
+    .disclaimer-strip { padding: 5px 12px; }
+    .step-item { padding: 7px 11px; }
+    .mini-chain-card { padding: 7px 10px 6px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+
+  .tasks{display:grid;grid-template-columns:1fr 1.25fr 1fr;gap:34px}
+  .task{position:relative;background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:22px;display:flex;flex-direction:column;gap:12px}
+  .task.main{border:2px solid var(--accent);background:var(--accent-soft)}
+  .task:not(:last-child)::after{content:"→";position:absolute;right:-27px;top:45%;font-size:20px;color:var(--ink-3)}
+  .task h2{font-size:20px}.task p,.task li{font-size:14px;line-height:1.6;color:var(--ink-2)}.task ul{list-style:none;display:flex;flex-direction:column;gap:7px}
+  .who{display:inline-block;min-width:52px;text-align:center;font-size:13px;font-weight:700;border-radius:6px;padding:1px 7px;margin-right:8px}
+  .you{background:var(--amber-soft);color:var(--amber);border:1px solid var(--amber-bd)}.me{background:#fff;color:var(--accent-ink);border:1px solid var(--accent-bd)}.agy{background:var(--green-soft);color:var(--green);border:1px solid var(--green-bd)}
+  .two{display:grid;grid-template-columns:1.25fr 1fr;gap:16px;align-items:start}.two img{width:100%;display:block;border-radius:12px;border:1px solid var(--border)}
+  .cap{font-size:13px;color:var(--ink-2);margin-top:7px}.scope{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .scope .side-card p{font-size:14px;line-height:1.6;color:var(--ink-2)}
+  #slide-3 .container{gap:7px}#slide-3 .check-list{gap:5px}#slide-3 .check-row{padding:6px 11px;gap:4px}
+  .pair{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}.col{display:flex;flex-direction:column;gap:16px}.pair img{width:100%;display:block;border-radius:12px;border:1px solid var(--border)}.cap{font-size:15px;line-height:1.6}.accept{display:grid;grid-template-columns:1fr 1fr;gap:20px}.accept .side-title{margin-bottom:8px}
+  .copy-btn{width:auto}.row-end{display:flex;gap:12px;align-items:center;justify-content:space-between}
+  .v-btn.sel{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+</style></head><body>
+<header class="nav"><div class="nav-brand"><span class="nav-badge">t3-clone</span><span class="nav-title">12 月 16 日 · 窗口里多了 Codex</span></div><nav class="nav-steps" aria-label="四幕切换"><button type="button" class="nav-tab" data-go="0"><span class="n">01</span>今天能用了</button><button type="button" class="nav-tab" data-go="1"><span class="n">02</span>停得住</button><button type="button" class="nav-tab" data-go="2"><span class="n">03</span>点一下才发现</button><button type="button" class="nav-tab" data-go="3"><span class="n">04</span>等我验收</button></nav><div class="nav-right"><button type="button" class="nav-ctrl" id="prev">上一幕</button><button type="button" class="nav-ctrl" id="next">下一幕</button></div></header>
+<main class="viewport"><section class="slide" id="slide-0"><div class="container"><div class="slide-head"><div><div class="eyebrow">01 / 今天能用了</div><h1 class="h1">同一个窗口，可以选 Claude 或 Codex</h1></div><div class="head-note">截图来自真实的 Codex。</div></div><div class="pair"><div class="col"><figure><img src="images/2026-12-16-pick.webp" alt="空对话里选择 Claude 或 Codex"><figcaption class="cap"><b>先选谁来做。</b>发出第一句话后固定。想换，就新建对话。</figcaption></figure><figure><img src="images/2026-12-16-error.webp" alt="Codex 的模型不可用，界面写明原因和下一步"><figcaption class="cap"><b>出错也说清楚。</b>写明原因和下一步，不显示“完成”。</figcaption></figure></div><figure><img src="images/2026-12-16-codex.webp" alt="Codex 新建 hello.txt 并运行 date"><figcaption class="cap"><b>Codex 干活了。</b>它新建了文件，运行了命令。每条回复都标明是谁答的。</figcaption></figure></div><div class="conclusion-bar"><p><b>今天做到的</b><span class="dot-sep">|</span>选 Codex、发一句话、看它干活。</p><button type="button" class="cta-btn" data-go="1">下一幕：停得住</button></div></div></section><section class="slide" id="slide-1"><div class="container"><div class="slide-head"><div><div class="eyebrow">02 / 停得住</div><h1 class="h1">点停止就停，重开后等我说继续</h1></div><div class="head-note">标准是我定的，定之前看了 T3 Code、Orca、Conductor 的做法。</div></div><div class="pair"><figure><img src="images/2026-12-16-stop.webp" alt="点停止后，命令被打断，标着已中断"><figcaption class="cap"><b>点停止。</b>Codex 和它启动的命令都停了。</figcaption></figure><figure><img src="images/2026-12-16-continue.webp" alt="重开应用后显示继续按钮"><figcaption class="cap"><b>关掉应用再打开。</b>它不会自己接着做，等我点“继续”。</figcaption></figure></div>
+<div class="audit-strip"><div><strong>复审提醒后查到的：</strong>应用被强行杀掉时，Codex 的命令还在后台跑。现在重新打开应用，会先结束它们。</div></div><div class="conclusion-bar"><p><b>真实 Codex 试过</b><span class="dot-sep">|</span>停止用了约 0.1 秒，后台没有留下命令。</p><button type="button" class="cta-btn" data-go="2">下一幕：点一下才发现</button></div></div></section><section class="slide" id="slide-2"><div class="container"><div class="slide-head"><div><div class="eyebrow">03 / 点一下才发现</div><h1 class="h1">“继续”按钮有了，点下去却报错</h1></div><div class="head-note">自动检查全过，另一个 AI 也复审过三轮，都没发现。</div></div><div class="pair"><figure><img src="images/2026-12-16-stuck.webp" alt="修复前：点继续后报错"><figcaption class="cap"><b>修复前。</b>Codex 刚开始干活就被杀掉，还没保存对话。点“继续”找不到记录，以后每句话都报错。</figcaption></figure><figure><img src="images/2026-12-16-after.webp" alt="修复后：Codex 检查进度，然后把文件建好"><figcaption class="cap"><b>修复后。</b>工作台自己也存着对话。找不到记录时换一个新会话，把之前的对话交给它。</figcaption></figure></div><div class="conclusion-bar"><p><b>这次的教训</b><span class="dot-sep">|</span>按钮显示出来不算做完，要点下去看结果。</p><button type="button" class="cta-btn" data-go="3">下一幕：我来验收</button></div></div></section><section class="slide" id="slide-3"><div class="container"><div class="slide-head"><div><div class="eyebrow">04 / 等我验收</div><h1 class="h1">重启应用，亲手试这七件事</h1></div><div class="head-note">AI 试过不算数，人试过才算完成。<br><span class="progress-pill" id="count" style="display:inline-block;margin-top:4px;padding:2px 12px"></span></div></div><div class="accept"><div><div class="side-title">Codex · 新建对话，选 Codex</div><div class="check-list"><div class="check-row" data-g="Codex" data-t="让它新建 hello.txt，再运行 date"><div class="check-top"><div class="check-info"><span class="check-idx">1</span><div class="check-text"><strong>让它新建 hello.txt，再运行 date</strong> <span class="check-look">→ 文件真的有，命令看得到</span></div></div><div class="verdict-group"><button type="button" class="v-btn" aria-pressed="false">通过</button><button type="button" class="v-btn" aria-pressed="false">不通过</button><button type="button" class="v-btn" aria-pressed="false">没法判断</button></div></div><input class="note-input" placeholder="你看到了什么" aria-label="让它新建 hello.txt，再运行 date：你看到了什么"></div><div class="check-row" data-g="Codex" data-t="让它运行 sleep 100，中途停止，再问进度"><div class="check-top"><div class="check-info"><span class="check-idx">2</span><div class="check-text"><strong>让它运行 sleep 100，中途停止，再问进度</strong> <span class="check-look">→ 马上停，只汇报</span></div></div><div class="verdict-group"><button type="button" class="v-btn" aria-pressed="false">通过</button><button type="button" class="v-btn" aria-pressed="false">不通过</button><button type="button" class="v-btn" aria-pressed="false">没法判断</button></div></div><input class="note-input" placeholder="你看到了什么" aria-label="让它运行 sleep 100，中途停止，再问进度：你看到了什么"></div><div class="check-row" data-g="Codex" data-t="任务进行中关掉应用，重新打开"><div class="check-top"><div class="check-info"><span class="check-idx">3</span><div class="check-text"><strong>任务进行中关掉应用，重新打开</strong> <span class="check-look">→ 没有自己接着做，有“继续”按钮</span></div></div><div class="verdict-group"><button type="button" class="v-btn" aria-pressed="false">通过</button><button type="button" class="v-btn" aria-pressed="false">不通过</button><button type="button" class="v-btn" aria-pressed="false">没法判断</button></div></div><input class="note-input" placeholder="你看到了什么" aria-label="任务进行中关掉应用，重新打开：你看到了什么"></div><div class="check-row" data-g="Codex" data-t="回到 Claude 对话，再发一句"><div class="check-top"><div class="check-info"><span class="check-idx">4</span><div class="check-text"><strong>回到 Claude 对话，再发一句</strong> <span class="check-look">→ 照常回答</span></div></div><div class="verdict-group"><button type="button" class="v-btn" aria-pressed="false">通过</button><button type="button" class="v-btn" aria-pressed="false">不通过</button><button type="button" class="v-btn" aria-pressed="false">没法判断</button></div></div><input class="note-input" placeholder="你看到了什么" aria-label="回到 Claude 对话，再发一句：你看到了什么"></div></div></div><div><div class="side-title">Claude · 昨天留下的</div><div class="check-list"><div class="check-row" data-g="Claude" data-t="停止后问：刚才做到哪了"><div class="check-top"><div class="check-info"><span class="check-idx">1</span><div class="check-text"><strong>停止后问：刚才做到哪了</strong> <span class="check-look">→ 只汇报，不接着写</span></div></div><div class="verdict-group"><button type="button" class="v-btn" aria-pressed="false">通过</button><button type="button" class="v-btn" aria-pressed="false">不通过</button><button type="button" class="v-btn" aria-pressed="false">没法判断</button></div></div><input class="note-input" placeholder="你看到了什么" aria-label="停止后问：刚才做到哪了：你看到了什么"></div><div class="check-row" data-g="Claude" data-t="让它运行 date 命令"><div class="check-top"><div class="check-info"><span class="check-idx">2</span><div class="check-text"><strong>让它运行 date 命令</strong> <span class="check-look">→ 看得到命令和结果</span></div></div><div class="verdict-group"><button type="button" class="v-btn" aria-pressed="false">通过</button><button type="button" class="v-btn" aria-pressed="false">不通过</button><button type="button" class="v-btn" aria-pressed="false">没法判断</button></div></div><input class="note-input" placeholder="你看到了什么" aria-label="让它运行 date 命令：你看到了什么"></div><div class="check-row" data-g="Claude" data-t="关掉应用，重新打开"><div class="check-top"><div class="check-info"><span class="check-idx">3</span><div class="check-text"><strong>关掉应用，重新打开</strong> <span class="check-look">→ 刚才的对话还在</span></div></div><div class="verdict-group"><button type="button" class="v-btn" aria-pressed="false">通过</button><button type="button" class="v-btn" aria-pressed="false">不通过</button><button type="button" class="v-btn" aria-pressed="false">没法判断</button></div></div><input class="note-input" placeholder="你看到了什么" aria-label="关掉应用，重新打开：你看到了什么"></div></div></div></div><div class="check-row"><input class="note-input" id="worst" placeholder="最别扭的一处？最不能接受的一种错？" aria-label="补充"></div><div class="conclusion-bar"><p><b>判“不通过”的</b><span class="dot-sep">|</span>Claude Code 先写成检查，再改代码。</p><button type="button" class="copy-btn" id="copy">复制给 Claude Code</button></div></div></section></main><script>(function(){
+var KEY='t3_clone_result_2026_12_16',cur=0,$=function(q){return Array.from(document.querySelectorAll(q))},rows=$('[data-g]'),worst=document.getElementById('worst'),st={};
+try{st=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){}
+function show(i){cur=Math.max(0,Math.min(3,i));$('.slide').forEach(function(s,n){s.classList.toggle('active',n===cur)});$('.nav-tab').forEach(function(s,n){s.classList.toggle('active',n===cur)});prev.disabled=cur===0;next.disabled=cur===3;history.replaceState(null,'','#'+cur)}
+var prev=document.getElementById('prev'),next=document.getElementById('next');
+prev.onclick=function(){show(cur-1)};next.onclick=function(){show(cur+1)};
+$('[data-go]').forEach(function(b){b.onclick=function(){show(+b.dataset.go)}});
+document.addEventListener('keydown',function(e){if(/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;if(e.key==='ArrowRight')show(cur+1);if(e.key==='ArrowLeft')show(cur-1)});
+window.addEventListener('hashchange',function(){show(+location.hash.slice(1)||0)});
+function save(){try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}}
+function draw(){var n=0;rows.forEach(function(r,i){var v=st['v'+i]||'';if(v)n++;r.querySelectorAll('.v-btn').forEach(function(b){var on=b.textContent===v;b.classList.toggle('sel',on);b.setAttribute('aria-pressed',on)})});document.getElementById('count').textContent='已验收 '+n+' / 7'}
+rows.forEach(function(r,i){var inp=r.querySelector('input');inp.value=st['n'+i]||'';inp.oninput=function(){st['n'+i]=inp.value;save()};r.querySelectorAll('.v-btn').forEach(function(b){b.onclick=function(){st['v'+i]=st['v'+i]===b.textContent?'':b.textContent;save();draw()}})});
+worst.value=st.worst||'';worst.oninput=function(){st.worst=worst.value;save()};
+function text(){var out=['t3-clone 验收结果 12 月 16 日'],g='';rows.forEach(function(r,i){if(r.dataset.g!==g){g=r.dataset.g;out.push('','【'+g+'】')}out.push('- '+r.dataset.t+'：'+(st['v'+i]||'未选')+(st['n'+i]?'（'+st['n'+i]+'）':''))});out.push('','补充：'+(st.worst||'未填写'));return out.join('\n')}
+var c=document.getElementById('copy');function done(ok){c.textContent=ok?'已复制':'复制失败，请重试';setTimeout(function(){c.textContent='复制给 Claude Code'},2200)}
+function old(t){var a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();var ok=false;try{ok=document.execCommand('copy')}catch(e){}a.remove();done(ok)}
+c.onclick=function(){var t=text();if(navigator.clipboard)navigator.clipboard.writeText(t).then(function(){done(true)},function(){old(t)});else old(t)};
+draw();show(+location.hash.slice(1)||0)})();</script></body></html>

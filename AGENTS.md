@@ -21,4 +21,4 @@
 
 ## 检查
 
-`bun run test` 和 `bun run typecheck` 必须通过。测试使用假的 Claude CLI，不产生真实调用。
+`bun run test` 和 `bun run typecheck` 必须通过。测试使用假的 Claude 和 Codex CLI，不产生真实调用。
