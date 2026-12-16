@@ -220,7 +220,8 @@ export class AgentRunner {
 
     const agentOptions: AgentRunOptions = {
       cwd: project.path,
-      prompt: notedPrompt,
+      // 上一次没拿到会话就失败时，也要让它知道之前聊过什么
+      prompt: thread.sessionId ? notedPrompt : withHistory(notedPrompt, history),
       sessionId: thread.sessionId,
       permissionMode,
       onInit: ({ sessionId, model }) => {

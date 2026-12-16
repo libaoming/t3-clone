@@ -5,7 +5,7 @@
 #   background   正常结束，留下一个稍后还会写 stdout 的后台进程
 #   crash        输出文本后被 SIGKILL 杀死
 #   silent-fail  没有任何输出就失败
-#   lost-session 续接时找不到会话，新开会话则正常
+#   lost-session 续接旧会话时找不到，换新会话则正常
 #   crash-child  同 crash，但留下一个占着 stdout 的后代
 # 记下每轮实际收到的提示词（第 2 个参数），以 NUL 分隔
 printf '%s\0' "$2" >> "$FAKE_CLAUDE_PIDS.prompts"
@@ -33,13 +33,13 @@ case "$FAKE_CLAUDE_MODE" in
     exit 1
     ;;
   lost-session)
-    case "$*" in *--resume*)
+    case "$*" in *"--resume fake-session")
       echo '{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"fake-session"}'
       echo 'No conversation found with session ID: fake-session' >&2
       exit 1
       ;;
     esac
-    emit
+    emit | sed 's/fake-session/fake-session-2/'
     echo '{"type":"result","subtype":"success","result":"partial work","is_error":false}'
     exit 0
     ;;

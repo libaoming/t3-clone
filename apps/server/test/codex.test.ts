@@ -157,20 +157,39 @@ describe("接入 Codex", () => {
       const again = await startServer(mode, FAKE_CLAUDE, { codexMode: mode, dir: server.dir });
       const ws = connect(again.port, WEB_ORIGIN);
       await opens(ws);
-      for (const content of ["继续", "再问一句"]) {
+      const ask = async (content: string) => {
         const next = turnEnd(ws);
         ws.send(JSON.stringify({ type: "message.send", threadId, content }));
-        const end = await within(next, 4000);
-        expect(end?.type).toBe("turn.completed");
-        expect(end?.message?.meta?.error).toBeUndefined();
-      }
-      const prompt = readList(`${server.pidFile}.prompts`).at(-1);
-      expect(prompt).toStartWith("再问一句");
-      expect(prompt).toContain("此前的对话");
-      expect(prompt).toContain("用户：hi");
-      expect(prompt).toContain("用户：继续");
+        return within(next, 4000);
+      };
+      const prompts = () => readList(`${server.pidFile}.prompts`);
+
+      const end = await ask("继续");
+      expect(end?.type).toBe("turn.completed");
+      expect(end?.message?.meta?.error).toBeUndefined();
+      expect(end?.thread.sessionId).toEndWith("session-2");
+      expect(prompts().at(-1)).toStartWith("继续");
+      expect(prompts().at(-1)).toContain("此前的对话");
+      expect(prompts().at(-1)).toContain("用户：hi");
+
+      // 下一句正常续接新会话，不再重来，也不再附上对话
+      const launches = prompts().length;
+      expect((await ask("再问一句"))?.type).toBe("turn.completed");
+      expect(prompts().slice(launches)).toEqual(["再问一句"]);
     }, 15000);
   }
+
+  test("没拿到会话就失败：下一句仍会把之前的对话告诉它", async () => {
+    const server = await startCodex("start-fail");
+    const { ws, send, threadId, ended } = await startRunningTurn(server, "codex");
+    expect((await within(ended, 3000))?.type).toBe("turn.error");
+    const next = turnEnd(ws);
+    send({ type: "message.send", threadId, content: "再试一次" });
+    await within(next, 3000);
+    const args = readList(`${server.pidFile}.codex-args`);
+    expect(args[1]).not.toContain("resume");
+    expect(readList(`${server.pidFile}.prompts`)[1]).toContain("用户：hi");
+  }, 15000);
 
   test("同一份数据开了第二个服务：不误杀第一个正在做的任务", async () => {
     const server = await startCodex("hang");

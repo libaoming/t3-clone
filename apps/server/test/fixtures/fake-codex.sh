@@ -11,7 +11,7 @@
 #   fail-linger 报告失败后迟迟不退出
 #   cmd-fail    命令还没结束，回合就失败
 #   usage-limit 说了一半后额度用完
-#   lost-session 续接时找不到会话，新开会话则正常
+#   lost-session 续接旧会话时找不到，换新会话则正常
 #   start-fail  还没输出事件就失败，原因只在 stderr
 #   truncated   没有收尾事件就正常退出
 # 记下每轮收到的参数和提示词，以 NUL 分隔
@@ -22,7 +22,7 @@ printf '\0' >> "$FAKE_CLAUDE_PIDS.prompts"
 say() { echo "{\"type\":\"item.completed\",\"item\":{\"id\":\"$1\",\"type\":\"agent_message\",\"text\":\"$2\"}}"; }
 
 case "$FAKE_CODEX_MODE $*" in
-  lost-session*" resume "*)
+  lost-session*" resume codex-session -"*)
     echo 'Error: thread/resume: thread/resume failed: no rollout found for thread id codex-session (code -32600)' >&2
     exit 1
     ;;
@@ -32,7 +32,9 @@ case "$FAKE_CODEX_MODE $*" in
     ;;
 esac
 
-echo '{"type":"thread.started","thread_id":"codex-session"}'
+session=codex-session
+[ "$FAKE_CODEX_MODE" = lost-session ] && session=codex-session-2
+echo "{\"type\":\"thread.started\",\"thread_id\":\"$session\"}"
 echo '{"type":"item.completed","item":{"id":"item_0","type":"error","message":"harmless config warning"}}'
 echo '{"type":"turn.started"}'
 

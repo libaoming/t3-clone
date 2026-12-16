@@ -109,7 +109,7 @@ export function spawnCodexTurn(options: AgentRunOptions): AgentRunHandle {
     cwd: options.cwd,
     stdin: options.prompt,
     onStderr: (chunk) => {
-      stderr = (stderr + chunk).slice(-500);
+      stderr = (stderr + chunk).slice(-4000);
       options.onStderr?.(chunk);
     },
     onEvent: (event) => {
