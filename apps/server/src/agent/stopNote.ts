@@ -74,3 +74,31 @@ export function withStopNote(prompt: string, history: ThreadMessage[]): string {
 ${details.join("\n\n")}
 </workbench-note>`;
 }
+
+const MAX_HISTORY = 10;
+
+/**
+ * agent 找不到自己的会话记录时，把工作台存着的对话交给它。
+ * 例如它刚开始干活就被强杀，还没来得及保存。
+ *
+ * @param history 当前这条用户消息之前的消息
+ */
+export function withHistory(prompt: string, history: ThreadMessage[]): string {
+  if (history.length === 0 || isControlCommand(prompt)) return prompt;
+  const lines = history
+    .slice(-MAX_HISTORY)
+    .map((message) =>
+      message.role === "user"
+        ? `用户：${message.content.slice(0, MAX_REQUEST)}`
+        : `你：${message.blocks ? describeProgress(message) : message.content.slice(0, MAX_OUTPUT)}`,
+    );
+  return `${prompt}
+
+<workbench-history>
+以下由工作台自动补充，不是用户写的。你的会话记录没有保存下来，这是此前的对话${
+    history.length > MAX_HISTORY ? `（只有最近 ${MAX_HISTORY} 条）` : ""
+  }，只供了解背景。
+
+${lines.join("\n\n")}
+</workbench-history>`;
+}

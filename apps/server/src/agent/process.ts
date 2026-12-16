@@ -187,6 +187,8 @@ export function spawnAgentProcess(options: {
     if (cancelled || finished) return;
     cancelled = true;
     killCommands();
+    // 留 2 秒让 agent 保存会话，之后才能续聊。代价：它若在这期间启动新命令又立刻自己退出，
+    // 那条命令会漏掉
     signalAgent("SIGTERM");
     if (!isWindows) signalAgent("SIGCONT");
     killTimer = setTimeout(() => {

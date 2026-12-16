@@ -13,7 +13,7 @@ import type { Store } from "../db";
 import { spawnClaudeTurn } from "./claudeAdapter";
 import { spawnCodexTurn } from "./codexAdapter";
 import { killLeftoverAgent, processStartTime } from "./process";
-import { withStopNote } from "./stopNote";
+import { withHistory, withStopNote } from "./stopNote";
 import type { AgentRunHandle, AgentRunOptions } from "./types";
 
 /** 加一个 agent：写一个适配器，登记在这里 */
@@ -27,6 +27,9 @@ const INSTALL_HINTS: Record<AgentProvider, string> = {
   codex: "没有找到 Codex。请先安装：https://github.com/openai/codex",
 };
 
+/** 续接时 agent 说找不到会话，两家的原话 */
+const SESSION_LOST = /no rollout found for thread id|No conversation found with session ID/i;
+
 interface ActiveRun {
   threadId: string;
   messageId: string;
@@ -34,6 +37,8 @@ interface ActiveRun {
   /** 回合收尾（含写入 SQLite）完成后 resolve */
   settled: Promise<void>;
   cancelledBy?: "user" | "app";
+  /** 有人要求停止。即使 agent 已报告结果也会记下，用来避免再启动它 */
+  stopRequested: boolean;
   blocks: MessageBlock[];
   sessionId?: string;
   model?: string;
@@ -80,6 +85,7 @@ export class AgentRunner {
   }
 
   private stop(run: ActiveRun, by: "user" | "app") {
+    run.stopRequested = true;
     if (!run.hasResult) run.cancelledBy ??= by;
     run.handle.cancel();
   }
@@ -153,6 +159,7 @@ export class AgentRunner {
       blocks: [],
       sessionId: thread.sessionId ?? undefined,
       model: thread.model ?? undefined,
+      stopRequested: false,
       hasResult: false,
       resultIsError: false,
       stderr: "",
@@ -207,10 +214,13 @@ export class AgentRunner {
       }
     };
 
-    const handle = ADAPTERS[provider]({
+    // 最后一条是刚写入的当前消息
+    const history = this.store.listMessages(threadId).slice(0, -1);
+    const notedPrompt = withStopNote(prompt, history);
+
+    const agentOptions: AgentRunOptions = {
       cwd: project.path,
-      // 最后一条是刚写入的当前消息
-      prompt: withStopNote(prompt, this.store.listMessages(threadId).slice(0, -1)),
+      prompt: notedPrompt,
       sessionId: thread.sessionId,
       permissionMode,
       onInit: ({ sessionId, model }) => {
@@ -259,25 +269,50 @@ export class AgentRunner {
       onStderr: (chunk) => {
         run.stderr = (run.stderr + chunk).slice(-4000);
       },
-    });
+    };
 
-    run.handle = handle;
+    const launch = async (options: AgentRunOptions) => {
+      const handle = ADAPTERS[provider](options);
+      run.handle = handle;
+      const { pid } = handle;
+      const startedAt = pid ? processStartTime(pid) : null;
+      if (pid && startedAt && this.ownerStartedAt) {
+        this.store.addAgentProcess({
+          pid,
+          startedAt,
+          ownerPid: process.pid,
+          ownerStartedAt: this.ownerStartedAt,
+        });
+      }
+      const result = await handle.done;
+      if (pid) this.store.removeAgentProcess(pid);
+      return result;
+    };
+
     this.activeRuns.set(threadId, run);
-    const { pid } = handle;
-    const startedAt = pid ? processStartTime(pid) : null;
-    if (pid && startedAt && this.ownerStartedAt) {
-      this.store.addAgentProcess({
-        pid,
-        startedAt,
-        ownerPid: process.pid,
-        ownerStartedAt: this.ownerStartedAt,
-      });
-    }
+    run.settled = launch(agentOptions)
+      .then((result) => {
+        const sessionLost =
+          thread.sessionId &&
+          result.exitCode !== 0 &&
+          run.blocks.length === 0 &&
+          SESSION_LOST.test(run.stderr);
+        if (!sessionLost || run.stopRequested || !this.store.getThread(threadId)) return result;
 
-    run.settled = handle.done
+        // 换一个新会话重来，否则这个对话以后每句话都会失败
+        run.sessionId = undefined;
+        run.hasResult = false;
+        run.resultIsError = false;
+        run.resultText = undefined;
+        run.stderr = "";
+        return launch({
+          ...agentOptions,
+          sessionId: null,
+          prompt: withHistory(notedPrompt, history),
+        });
+      })
       .then(({ exitCode, signal }) => {
         this.activeRuns.delete(threadId);
-        if (pid) this.store.removeAgentProcess(pid);
 
         // 线程如果在执行期间已被用户删除，直接静默收尾
         if (!this.store.getThread(threadId)) return;

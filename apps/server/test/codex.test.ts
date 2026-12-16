@@ -145,6 +145,33 @@ describe("接入 Codex", () => {
     }, 15000);
   }
 
+  for (const provider of ["codex", "claude"] as const) {
+    test(`${provider} 自己没保存会话时，继续不报错，并把之前的对话告诉它`, async () => {
+      const server = await startServer("hang", FAKE_CLAUDE, { codexMode: "hang" });
+      const { threadId } = await startRunningTurn(server, provider);
+      await waitForPids(server.pidFile, 2);
+      server.proc.kill("SIGKILL");
+      await server.proc.exited;
+
+      const mode = "lost-session";
+      const again = await startServer(mode, FAKE_CLAUDE, { codexMode: mode, dir: server.dir });
+      const ws = connect(again.port, WEB_ORIGIN);
+      await opens(ws);
+      for (const content of ["继续", "再问一句"]) {
+        const next = turnEnd(ws);
+        ws.send(JSON.stringify({ type: "message.send", threadId, content }));
+        const end = await within(next, 4000);
+        expect(end?.type).toBe("turn.completed");
+        expect(end?.message?.meta?.error).toBeUndefined();
+      }
+      const prompt = readList(`${server.pidFile}.prompts`).at(-1);
+      expect(prompt).toStartWith("再问一句");
+      expect(prompt).toContain("此前的对话");
+      expect(prompt).toContain("用户：hi");
+      expect(prompt).toContain("用户：继续");
+    }, 15000);
+  }
+
   test("同一份数据开了第二个服务：不误杀第一个正在做的任务", async () => {
     const server = await startCodex("hang");
     await startRunningTurn(server, "codex");
@@ -185,6 +212,7 @@ describe("出错要写明原因和下一步", () => {
     ["额度用完", "usage-limit", {}, ["额度", "usage limit"]],
     ["登录过期", "expired", {}, ["没有登录", "token expired"]],
     ["只报错、没有收尾事件", "exit-error", {}, ["额度", "usage limit"]],
+    ["还没开始就失败", "start-fail", {}, ["重新发送", "something odd"]],
     ["没有收尾就退出", "truncated", {}, ["没有正常结束"]],
   ] as const) {
     test(name, async () => {

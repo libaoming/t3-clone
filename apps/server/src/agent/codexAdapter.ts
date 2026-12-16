@@ -56,6 +56,7 @@ export function spawnCodexTurn(options: AgentRunOptions): AgentRunHandle {
   let settled = false;
   let lastError: string | undefined;
   let loginErrors = 0;
+  let stderr = "";
   /** 上一个条目的类型。连续两段同类文字之间要另起一段 */
   let lastItemType: unknown;
 
@@ -107,7 +108,10 @@ export function spawnCodexTurn(options: AgentRunOptions): AgentRunHandle {
     args,
     cwd: options.cwd,
     stdin: options.prompt,
-    onStderr: options.onStderr,
+    onStderr: (chunk) => {
+      stderr = (stderr + chunk).slice(-500);
+      options.onStderr?.(chunk);
+    },
     onEvent: (event) => {
       switch (event.type) {
         case "thread.started":
@@ -154,7 +158,8 @@ export function spawnCodexTurn(options: AgentRunOptions): AgentRunHandle {
     cancel: handle.cancel,
     done: handle.done.then((result) => {
       // 没有收尾事件就退出，不能当成完成
-      if (lastError || result.exitCode === 0) settle(lastError ?? "回合没有正常结束");
+      const reason = lastError || (result.exitCode !== 0 && stderr.trim());
+      if (reason || result.exitCode === 0) settle(reason || "回合没有正常结束");
       return result;
     }),
   };

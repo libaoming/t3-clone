@@ -11,6 +11,8 @@
 #   fail-linger 报告失败后迟迟不退出
 #   cmd-fail    命令还没结束，回合就失败
 #   usage-limit 说了一半后额度用完
+#   lost-session 续接时找不到会话，新开会话则正常
+#   start-fail  还没输出事件就失败，原因只在 stderr
 #   truncated   没有收尾事件就正常退出
 # 记下每轮收到的参数和提示词，以 NUL 分隔
 printf '%s\0' "$*" >> "$FAKE_CLAUDE_PIDS.codex-args"
@@ -19,14 +21,25 @@ printf '\0' >> "$FAKE_CLAUDE_PIDS.prompts"
 
 say() { echo "{\"type\":\"item.completed\",\"item\":{\"id\":\"$1\",\"type\":\"agent_message\",\"text\":\"$2\"}}"; }
 
+case "$FAKE_CODEX_MODE $*" in
+  lost-session*" resume "*)
+    echo 'Error: thread/resume: thread/resume failed: no rollout found for thread id codex-session (code -32600)' >&2
+    exit 1
+    ;;
+  start-fail*)
+    echo 'Error: something odd' >&2
+    exit 1
+    ;;
+esac
+
 echo '{"type":"thread.started","thread_id":"codex-session"}'
 echo '{"type":"item.completed","item":{"id":"item_0","type":"error","message":"harmless config warning"}}'
 echo '{"type":"turn.started"}'
 
 case "$FAKE_CODEX_MODE" in
   bad-model)
-    echo '{"type":"error","message":"The '"'gpt-9.9-x'"' model is not supported when using Codex with a ChatGPT account."}'
-    echo '{"type":"turn.failed","error":{"message":"The '"'gpt-9.9-x'"' model is not supported when using Codex with a ChatGPT account."}}'
+    echo '{"type":"error","message":"The model '"'gpt-9.9-x'"' does not exist."}'
+    echo '{"type":"turn.failed","error":{"message":"The model '"'gpt-9.9-x'"' does not exist."}}'
     exit 1
     ;;
   no-login)
