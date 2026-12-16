@@ -82,9 +82,13 @@ case "$FAKE_CODEX_MODE" in
     echo $! >> "$FAKE_CLAUDE_PIDS"
     set +m
     echo $$ >> "$FAKE_CLAUDE_PIDS"
+    # npm 安装的 codex 是外壳，真正的程序是同一进程组里的子进程
+    sh -c 'trap "" TERM; while :; do sleep 1; done' >/dev/null 2>&1 &
+    echo $! >> "$FAKE_CLAUDE_PIDS"
     say item_1 "all done"
     echo '{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}}'
-    exec sleep 30
+    trap '' TERM
+    wait
     ;;
   cmd-fail)
     echo '{"type":"item.started","item":{"id":"item_2","type":"command_execution","command":"date","status":"in_progress"}}'

@@ -67,7 +67,7 @@ test("控制命令原样发送，停止说明留给下一条；会干活的命�
 
 test("用户要求继续时：被打断的步骤不算做完，不能跳过", () => {
   const prompt = withStopNote("继续", [user("先测试，再发布"), reply(stopped)]);
-  expect(prompt).toContain("“被打断”的步骤没有做完");
+  expect(prompt).toContain("“被打断”的步骤不能当成已经做完");
   expect(prompt).toContain("不要跳过它去做后面的步骤");
   expect(prompt).toContain("先说明情况，问用户");
 });

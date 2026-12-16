@@ -76,8 +76,9 @@ describe("接入 Codex", () => {
     expect(end?.type).toBe("turn.completed");
     expect(end?.message?.content).toBe("all done");
     expect(end?.message?.meta?.cancelled).toBeUndefined();
-    const [command, codex] = readPids(server.pidFile);
-    expect(await waitUntilDead([codex!])).toEqual([]);
+    const [command, ...codex] = readPids(server.pidFile);
+    expect(codex).toHaveLength(2);
+    expect(await waitUntilDead(codex)).toEqual([]);
     expect(isAlive(command!)).toBe(true);
   }, 15000);
 

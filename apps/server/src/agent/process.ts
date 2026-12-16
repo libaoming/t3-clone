@@ -204,13 +204,14 @@ export function spawnAgentProcess(options: {
 
   /**
    * 回合已经结束，agent 却可能几十秒后才退出，这期间界面一直显示“正在执行”。
-   * 所以催它退出。只结束它自己，不动它有意留在后台的命令。
+   * 所以催它退出。只结束它自己的进程组（npm 安装的 codex 是外壳加子进程）；
+   * 它有意留在后台的命令在别的进程组里，不动。
    */
   const finishSoon = () => {
     if (cancelled || finished || exitTimer) return;
     exitTimer = setTimeout(() => {
-      child.kill("SIGTERM");
-      exitTimer = setTimeout(() => child.kill("SIGKILL"), KILL_GRACE_MS);
+      signalAgent("SIGTERM");
+      exitTimer = setTimeout(() => signalAgent("SIGKILL"), KILL_GRACE_MS);
     }, EXIT_GRACE_MS);
   };
 
