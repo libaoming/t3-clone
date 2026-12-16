@@ -16,9 +16,18 @@ export type ThreadStatus = "idle" | "running" | "error";
 
 export type PermissionMode = "plan" | "acceptEdits" | "auto";
 
+/** 干活的 agent。一个对话发出第一句话后固定用一个 */
+export const AGENT_PROVIDERS = ["claude", "codex"] as const;
+export type AgentProvider = (typeof AGENT_PROVIDERS)[number];
+export const AGENT_LABELS: Record<AgentProvider, string> = {
+  claude: "Claude",
+  codex: "Codex",
+};
+
 export interface ThreadSummary {
   id: string;
   projectId: string;
+  provider: AgentProvider;
   title: string;
   status: ThreadStatus;
   branch: string | null;
@@ -46,12 +55,18 @@ export type MessageBlock =
   | ToolCallBlock;
 
 export interface MessageMeta {
+  /** 这条回复是谁答的。接入 Codex 之前的旧消息没有，都是 claude */
+  provider?: AgentProvider;
   model?: string;
   durationMs?: number;
   costUsd?: number;
   cancelled?: boolean;
-  /** 回合异常失败，claude 可能没有记下这一轮 */
+  /** 谁让它停的：用户点了停止，或应用关闭。只有后者适合提供“继续” */
+  cancelledBy?: "user" | "app";
+  /** 回合异常失败，agent 可能没有记下这一轮 */
   failed?: boolean;
+  /** 失败的原因和下一步，给人看 */
+  error?: string;
 }
 
 export interface ThreadMessage {
@@ -82,6 +97,8 @@ export type ClientMessage =
   | { type: "project.register"; path: string }
   | { type: "project.delete"; projectId: string }
   | { type: "thread.create"; projectId: string; title?: string }
+  /** 只能在对话还没有消息时使用 */
+  | { type: "thread.setProvider"; threadId: string; provider: AgentProvider }
   | { type: "thread.rename"; threadId: string; title: string }
   | { type: "thread.delete"; threadId: string }
   | { type: "thread.loadMessages"; threadId: string }

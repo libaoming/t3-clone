@@ -1,43 +1,5 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import readline from "node:readline";
-import type { Readable } from "node:stream";
-import type { PermissionMode, ToolCallBlock } from "@t3-clone/shared";
-
-export interface ClaudeRunOptions {
-  cwd: string;
-  prompt: string;
-  sessionId?: string | null;
-  permissionMode: PermissionMode;
-  onInit?: (info: { sessionId?: string; model?: string }) => void;
-  onThinkingDelta?: (delta: string) => void;
-  onTextDelta?: (delta: string) => void;
-  onToolStart?: (toolCall: ToolCallBlock) => void;
-  onToolResult?: (result: {
-    toolUseId: string;
-    output: string;
-    isError: boolean;
-  }) => void;
-  onResult?: (summary: {
-    resultText?: string;
-    durationMs?: number;
-    costUsd?: number;
-    isError: boolean;
-    sessionId?: string;
-  }) => void;
-  onStderr?: (chunk: string) => void;
-}
-
-export interface ClaudeRunHandle {
-  cancel: () => void;
-  done: Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }>;
-}
-
-/** 取消后等待 claude 自行退出的时间，超时则强杀 */
-const KILL_GRACE_MS = 2000;
-/** claude 退出后，等待管道里剩余输出的时间 */
-const DRAIN_MS = 300;
-
-const MAX_TOOL_OUTPUT_CHARS = 16000;
+import { spawnAgentProcess, truncateOutput as truncate } from "./process";
+import type { AgentRunHandle, AgentRunOptions } from "./types";
 
 function formatToolResultContent(content: unknown): string {
   if (typeof content === "string") {
@@ -64,28 +26,19 @@ function formatToolResultContent(content: unknown): string {
   return truncate(JSON.stringify(content, null, 2));
 }
 
-/**
- * 解除解析回调，继续读取但丢弃内容。
- * 不能直接关掉读端，否则留在后台的进程会写入失败而退出。
- */
-function discardOutput(stream: Readable | null) {
-  if (!stream || stream.destroyed) return;
-  stream.removeAllListeners("data");
-  stream.resume();
-}
-
-function truncate(text: string): string {
-  if (text.length <= MAX_TOOL_OUTPUT_CHARS) return text;
-  return `${text.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n…（输出过长，已截断）`;
+/** claude 自己的提示是 /login，在工作台里用不了 */
+function explainClaudeError(text: string): string {
+  return /please run \/login/i.test(text)
+    ? "Claude Code 没有登录，或登录已过期。请在终端运行 claude auth login，登录后重新发送。"
+    : text;
 }
 
 /**
  * Claude Code CLI 适配器：
  * 负责拉起 `claude -p --output-format stream-json` 子进程，
- * 按行解析 NDJSON 事件流，并归一化成工作台统一的回调事件。
+ * 把它的事件流归一化成工作台统一的回调事件。
  */
-export function spawnClaudeTurn(options: ClaudeRunOptions): ClaudeRunHandle {
-  const bin = process.env.T3_CLONE_CLAUDE_BIN ?? "claude";
+export function spawnClaudeTurn(options: AgentRunOptions): AgentRunHandle {
   const args = [
     "-p",
     options.prompt,
@@ -101,114 +54,18 @@ export function spawnClaudeTurn(options: ClaudeRunOptions): ClaudeRunHandle {
     args.push("--resume", options.sessionId);
   }
 
-  // 清除可能干扰子进程运行的宿主环境变量
-  const env = { ...process.env };
-  delete env.ELECTRON_RUN_AS_NODE;
-  delete env.CLAUDECODE;
-
-  const child: ChildProcess = spawn(bin, args, {
+  return spawnAgentProcess({
+    bin: process.env.T3_CLONE_CLAUDE_BIN || "claude",
+    args,
     cwd: options.cwd,
-    env,
-    stdio: ["ignore", "pipe", "pipe"],
-    // 独立进程组：取消时能连同 claude 启动的工具进程一起结束
-    detached: process.platform !== "win32",
+    onEvent: (event) => handleRawClaudeEvent(event, options),
+    onStderr: options.onStderr,
   });
-
-  let finished = false;
-  let lines: readline.Interface | undefined;
-
-  if (child.stderr) {
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk: string) => {
-      options.onStderr?.(chunk);
-    });
-  }
-
-  // 按行读取 stdout 的 NDJSON，天然处理 TCP/Pipe 拆包与粘包问题
-  if (child.stdout) {
-    lines = readline.createInterface({
-      input: child.stdout,
-      crlfDelay: Infinity,
-    });
-
-    lines.on("line", (rawLine) => {
-      const line = rawLine.trim();
-      if (!line) return;
-
-      let event: Record<string, unknown>;
-      try {
-        event = JSON.parse(line) as Record<string, unknown>;
-      } catch {
-        // 忽略非 JSON 日志行
-        return;
-      }
-
-      handleRawClaudeEvent(event, options);
-    });
-  }
-
-  let cancelled = false;
-  let killTimer: ReturnType<typeof setTimeout> | undefined;
-
-  const killGroup = (signal: NodeJS.Signals) => {
-    if (!child.pid) return;
-    try {
-      if (process.platform === "win32") child.kill(signal);
-      else process.kill(-child.pid, signal);
-    } catch {
-      // 进程组已经不存在
-    }
-  };
-
-  const cancel = () => {
-    // claude 自己退出后，后代可能还在，所以只看回合是否已收尾
-    if (cancelled || finished) return;
-    cancelled = true;
-    killGroup("SIGTERM");
-    killTimer = setTimeout(() => killGroup("SIGKILL"), KILL_GRACE_MS);
-  };
-
-  const done = new Promise<{
-    exitCode: number | null;
-    signal: NodeJS.Signals | null;
-  }>((resolve, reject) => {
-    let drainTimer: ReturnType<typeof setTimeout> | undefined;
-
-    const finish = (exitCode: number | null, signal: NodeJS.Signals | null) => {
-      if (finished) return;
-      finished = true;
-      clearTimeout(killTimer);
-      clearTimeout(drainTimer);
-      // 只在用户取消时清理后代；正常结束的回合可能有意留下后台进程
-      if (cancelled) {
-        killGroup("SIGKILL");
-        child.stdout?.destroy();
-        child.stderr?.destroy();
-      } else {
-        lines?.close();
-        discardOutput(child.stdout);
-        discardOutput(child.stderr);
-      }
-      resolve({ exitCode, signal });
-    };
-
-    child.once("error", (err) => {
-      clearTimeout(killTimer);
-      reject(err);
-    });
-    // close 要等所有继承管道的后代退出，可能永远不来，所以 exit 后限时等待
-    child.once("exit", (exitCode, signal) => {
-      drainTimer = setTimeout(() => finish(exitCode, signal), DRAIN_MS);
-    });
-    child.once("close", finish);
-  });
-
-  return { cancel, done };
 }
 
 function handleRawClaudeEvent(
   raw: Record<string, unknown>,
-  options: ClaudeRunOptions,
+  options: AgentRunOptions,
 ) {
   const type = raw.type;
 
@@ -312,7 +169,8 @@ function handleRawClaudeEvent(
   // 5. 最终结果汇总事件（耗时、费用、终态文本）
   if (type === "result") {
     options.onResult?.({
-      resultText: typeof raw.result === "string" ? raw.result : undefined,
+      resultText:
+        typeof raw.result === "string" ? explainClaudeError(raw.result) : undefined,
       durationMs:
         typeof raw.duration_ms === "number" ? raw.duration_ms : undefined,
       costUsd:

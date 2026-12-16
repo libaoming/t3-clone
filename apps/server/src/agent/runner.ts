@@ -1,22 +1,38 @@
 import { randomUUID } from "node:crypto";
-import type {
-  MessageBlock,
-  MessageMeta,
-  PermissionMode,
-  ServerMessage,
-  ToolCallBlock,
+import { existsSync } from "node:fs";
+import {
+  AGENT_LABELS,
+  type AgentProvider,
+  type MessageBlock,
+  type MessageMeta,
+  type PermissionMode,
+  type ServerMessage,
+  type ToolCallBlock,
 } from "@t3-clone/shared";
 import type { Store } from "../db";
-import { spawnClaudeTurn, type ClaudeRunHandle } from "./claudeAdapter";
+import { spawnClaudeTurn } from "./claudeAdapter";
+import { spawnCodexTurn } from "./codexAdapter";
 import { withStopNote } from "./stopNote";
+import type { AgentRunHandle, AgentRunOptions } from "./types";
+
+/** 加一个 agent：写一个适配器，登记在这里 */
+const ADAPTERS: Record<AgentProvider, (options: AgentRunOptions) => AgentRunHandle> = {
+  claude: spawnClaudeTurn,
+  codex: spawnCodexTurn,
+};
+
+const INSTALL_HINTS: Record<AgentProvider, string> = {
+  claude: "没有找到 Claude Code。请先安装：https://claude.com/claude-code",
+  codex: "没有找到 Codex。请先安装：https://github.com/openai/codex",
+};
 
 interface ActiveRun {
   threadId: string;
   messageId: string;
-  handle: ClaudeRunHandle;
+  handle: AgentRunHandle;
   /** 回合收尾（含写入 SQLite）完成后 resolve */
   settled: Promise<void>;
-  cancelled: boolean;
+  cancelledBy?: "user" | "app";
   blocks: MessageBlock[];
   sessionId?: string;
   model?: string;
@@ -55,7 +71,7 @@ export class AgentRunner {
   cancelTurn(threadId: string): boolean {
     const run = this.activeRuns.get(threadId);
     if (!run) return false;
-    run.cancelled = true;
+    run.cancelledBy ??= "user";
     run.handle.cancel();
     return true;
   }
@@ -65,7 +81,7 @@ export class AgentRunner {
     this.stopping = true;
     const runs = [...this.activeRuns.values()];
     for (const run of runs) {
-      run.cancelled = true;
+      run.cancelledBy ??= "app";
       run.handle.cancel();
     }
     await Promise.race([
@@ -98,6 +114,8 @@ export class AgentRunner {
       throw new Error(`所属项目不存在: ${thread.projectId}`);
     }
 
+    const { provider } = thread;
+    const label = AGENT_LABELS[provider];
     const messageId = randomUUID();
     const runningThread = this.store.updateThreadRuntime(threadId, {
       status: "running",
@@ -115,7 +133,6 @@ export class AgentRunner {
       messageId,
       handle: { cancel: () => {}, done: Promise.resolve({ exitCode: 0, signal: null }) },
       settled: Promise.resolve(),
-      cancelled: false,
       blocks: [],
       sessionId: thread.sessionId ?? undefined,
       model: thread.model ?? undefined,
@@ -170,7 +187,7 @@ export class AgentRunner {
       }
     };
 
-    const handle = spawnClaudeTurn({
+    const handle = ADAPTERS[provider]({
       cwd: project.path,
       // 最后一条是刚写入的当前消息
       prompt: withStopNote(prompt, this.store.listMessages(threadId).slice(0, -1)),
@@ -233,9 +250,14 @@ export class AgentRunner {
         // 把还没收到 tool_result 的工具块标为完成或中止
         for (const block of run.blocks) {
           if (block.type === "tool_call" && block.status === "running") {
-            block.status = run.cancelled ? "error" : "done";
+            block.status = run.cancelledBy ? "error" : "done";
           }
         }
+
+        const failed =
+          !run.cancelledBy && (run.resultIsError || signal !== null || exitCode !== 0);
+        // 失败时 resultText 是报错，单独存进 meta.error，不当成回复
+        const resultText = failed ? "" : run.resultText?.trim();
 
         const textFromBlocks = run.blocks
           .filter((b): b is { type: "text"; text: string } => b.type === "text")
@@ -245,28 +267,27 @@ export class AgentRunner {
 
         const finalContent =
           textFromBlocks ||
-          run.resultText?.trim() ||
-          (run.cancelled ? "（已手动停止生成）" : "");
+          resultText ||
+          (run.cancelledBy === "app" ? "（应用关闭，任务中断）" : run.cancelledBy ? "（已手动停止生成）" : "");
 
-        if (!textFromBlocks && run.resultText?.trim()) {
-          run.blocks.push({ type: "text", text: run.resultText.trim() });
+        if (!textFromBlocks && resultText) {
+          run.blocks.push({ type: "text", text: resultText });
         }
 
         const meta: MessageMeta = {
+          provider,
           model: run.model,
           durationMs: run.durationMs,
           costUsd: run.costUsd,
-          cancelled: run.cancelled || undefined,
+          cancelled: run.cancelledBy ? true : undefined,
+          cancelledBy: run.cancelledBy,
         };
-
-        const failed =
-          !run.cancelled && (run.resultIsError || signal !== null || exitCode !== 0);
 
         if (failed) {
           const errorDetail =
             run.resultText?.trim() ||
             run.stderr.trim() ||
-            `Claude CLI 异常退出（code=${exitCode}, signal=${signal}）`;
+            `${label} 异常退出（code=${exitCode}, signal=${signal}）`;
 
           const erroredThread = this.store.updateThreadRuntime(threadId, {
             status: "error",
@@ -279,7 +300,11 @@ export class AgentRunner {
             threadId,
             "assistant",
             finalContent || errorDetail,
-            { id: messageId, blocks: run.blocks, meta: { ...meta, failed: true } },
+            {
+              id: messageId,
+              blocks: run.blocks.length > 0 ? run.blocks : undefined,
+              meta: { ...meta, failed: true, error: errorDetail },
+            },
           ).message;
 
           this.broadcast({
@@ -321,14 +346,18 @@ export class AgentRunner {
         this.activeRuns.delete(threadId);
         if (!this.store.getThread(threadId)) return;
 
-        const errorMsg =
-          err instanceof Error
-            ? `无法启动 Claude CLI：${err.message}`
-            : "启动 Claude CLI 失败";
+        const detail = err instanceof Error ? err.message : String(err);
+        const isMissing = (err as NodeJS.ErrnoException | null)?.code === "ENOENT";
+        // 工作目录不存在时系统报的也是 ENOENT
+        const errorMsg = !existsSync(project.path)
+          ? `项目文件夹不存在：${project.path}。请把它放回原处，或重新添加项目。`
+          : isMissing
+            ? INSTALL_HINTS[provider]
+            : `无法启动 ${label}：${detail}`;
 
         const { message } = this.store.appendMessage(threadId, "assistant", errorMsg, {
           id: messageId,
-          meta: { failed: true },
+          meta: { provider, failed: true, error: errorMsg },
         });
         const erroredThread = this.store.updateThreadRuntime(threadId, {
           status: "error",

@@ -1,9 +1,10 @@
 import http from "node:http";
 import { WebSocketServer, type WebSocket } from "ws";
-import type {
-  ClientMessage,
-  ServerHealth,
-  ServerMessage,
+import {
+  AGENT_PROVIDERS,
+  type ClientMessage,
+  type ServerHealth,
+  type ServerMessage,
 } from "@t3-clone/shared";
 import { AgentRunner } from "./agent/runner";
 import { Store } from "./db";
@@ -172,6 +173,15 @@ wss.on("connection", (ws) => {
           break;
         }
 
+        case "thread.setProvider": {
+          if (!AGENT_PROVIDERS.includes(command.provider)) {
+            throw new Error(`不支持的 agent: ${String(command.provider)}`);
+          }
+          const thread = store.setThreadProvider(command.threadId, command.provider);
+          broadcast({ type: "thread.updated", thread });
+          break;
+        }
+
         case "thread.rename": {
           const thread = store.renameThread(command.threadId, command.title);
           broadcast({ type: "thread.updated", thread });
@@ -212,7 +222,7 @@ wss.on("connection", (ws) => {
           );
           broadcast({ type: "message.created", message, thread });
 
-          // 启动本机 Claude Code CLI 流式执行
+          // 启动这个对话选定的本机 agent
           runner.startTurn({
             threadId: command.threadId,
             prompt: message.content,

@@ -1,86 +1,19 @@
 import { Database } from "bun:sqlite";
-import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { createServer } from "node:net";
-import os from "node:os";
-import path from "node:path";
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import type { ClientMessage, ServerMessage } from "@t3-clone/shared";
-
-const SERVER_ENTRY = path.join(import.meta.dir, "../src/index.ts");
-const FAKE_CLAUDE = path.join(import.meta.dir, "fixtures/fake-claude.sh");
-const WEB_ORIGIN = "http://127.0.0.1:5173";
-
-const running: Bun.Subprocess[] = [];
-const pidFiles: string[] = [];
-
-afterEach(() => {
-  for (const proc of running.splice(0)) proc.kill("SIGKILL");
-  // 测试失败时也不残留假 claude 的进程
-  for (const file of pidFiles.splice(0)) {
-    for (const pid of readPids(file)) {
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch {
-        // 进程已退出
-      }
-    }
-  }
-});
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
-/** 从真实入口启动 server，使用临时数据库和假 claude */
-async function startServer(mode = "hang", claudeBin = FAKE_CLAUDE) {
-  const port = await freePort();
-  const dir = mkdtempSync(path.join(os.tmpdir(), "t3-clone-test-"));
-  const dbPath = path.join(dir, "data.db");
-  const pidFile = path.join(dir, "pids.txt");
-  pidFiles.push(pidFile);
-  const proc = Bun.spawn([process.execPath, SERVER_ENTRY], {
-    env: {
-      ...process.env,
-      T3_CLONE_PORT: String(port),
-      T3_CLONE_DB_PATH: dbPath,
-      T3_CLONE_CLAUDE_BIN: claudeBin,
-      FAKE_CLAUDE_PIDS: pidFile,
-      FAKE_CLAUDE_MODE: mode,
-    },
-    stdout: "ignore",
-    stderr: "pipe",
-  });
-  running.push(proc);
-
-  const health = `http://127.0.0.1:${port}/api/health`;
-  for (let i = 0; i < 100; i++) {
-    const ready = await fetch(health).then((r) => r.ok, () => false);
-    if (ready) return { proc, port, dir, dbPath, pidFile, health };
-    await Bun.sleep(50);
-  }
-  throw new Error("server 未就绪");
-}
-
-function connect(port: number, origin?: string) {
-  return new WebSocket(`ws://127.0.0.1:${port}/ws`, {
-    headers: origin ? { Origin: origin } : {},
-  } as unknown as string[]);
-}
-
-function opens(ws: WebSocket): Promise<boolean> {
-  return new Promise((resolve) => {
-    ws.addEventListener("open", () => resolve(true));
-    ws.addEventListener("error", () => resolve(false));
-    ws.addEventListener("close", () => resolve(false));
-  });
-}
+import {
+  FAKE_CLAUDE,
+  WEB_ORIGIN,
+  connect,
+  isAlive,
+  opens,
+  startRunningTurn,
+  startServer,
+  turnEnd,
+  waitUntilDead,
+  within,
+} from "./helpers";
 
 describe("来源校验", () => {
   test("拒绝外部网页的 WebSocket 连接", async () => {
@@ -110,62 +43,6 @@ describe("来源校验", () => {
     expect(web.headers.get("access-control-allow-origin")).toBe(WEB_ORIGIN);
   });
 });
-
-/** 走到回合进行中：假 claude 已输出文本，后代进程已启动 */
-async function startRunningTurn(server: Awaited<ReturnType<typeof startServer>>) {
-  const ws = connect(server.port, WEB_ORIGIN);
-  const send = (message: ClientMessage) => ws.send(JSON.stringify(message));
-  // 在发消息前就开始监听，避免回合结束得太快而漏收
-  const ended = turnEnd(ws);
-  const threadId = await new Promise<string>((resolve, reject) => {
-    ws.addEventListener("error", () => reject(new Error("连接失败")));
-    ws.addEventListener("message", (event) => {
-      const message = JSON.parse(String(event.data)) as ServerMessage;
-      if (message.type === "welcome") send({ type: "project.register", path: server.dir });
-      if (message.type === "project.registered")
-        send({ type: "thread.create", projectId: message.project.id });
-      if (message.type === "thread.created")
-        send({ type: "message.send", threadId: message.thread.id, content: "hi" });
-      if (message.type === "turn.delta" || message.type === "turn.error") resolve(message.threadId);
-      if (message.type === "error") reject(new Error(message.message));
-    });
-  });
-  return { ws, send, threadId, ended, pids: readPids(server.pidFile) };
-}
-
-type TurnEnd = Extract<ServerMessage, { type: "turn.completed" | "turn.error" }>;
-
-function turnEnd(ws: WebSocket): Promise<TurnEnd> {
-  return new Promise((resolve) => {
-    ws.addEventListener("message", (event) => {
-      const message = JSON.parse(String(event.data)) as ServerMessage;
-      if (message.type === "turn.completed" || message.type === "turn.error") resolve(message);
-    });
-  });
-}
-
-function within<T>(promise: Promise<T>, ms: number): Promise<T | null> {
-  return Promise.race([promise, Bun.sleep(ms).then(() => null)]);
-}
-
-function readPids(file: string): number[] {
-  if (!existsSync(file)) return [];
-  return readFileSync(file, "utf8").split("\n").map(Number).filter((pid) => pid > 0);
-}
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function waitUntilDead(pids: number[]) {
-  for (let i = 0; i < 20 && pids.some(isAlive); i++) await Bun.sleep(50);
-  return pids.filter(isAlive);
-}
 
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   test(`${signal} 关停：保存已有输出，不留后代进程`, async () => {

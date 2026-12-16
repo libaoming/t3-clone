@@ -1,0 +1,208 @@
+import { Database } from "bun:sqlite";
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import type { ClientMessage, ServerMessage, ThreadMessage } from "@t3-clone/shared";
+import {
+  FAKE_CLAUDE,
+  WEB_ORIGIN,
+  connect,
+  isAlive,
+  opens,
+  readPids,
+  startRunningTurn,
+  startServer,
+  turnEnd,
+  waitUntilDead,
+  within,
+} from "./helpers";
+
+const startCodex = (codexMode: string, extra = {}) =>
+  startServer("background", FAKE_CLAUDE, { codexMode, ...extra });
+
+const readList = (file: string) => readFileSync(file, "utf8").split("\0").slice(0, -1);
+
+function nextMessage<T extends ServerMessage["type"]>(ws: WebSocket, type: T) {
+  return new Promise<Extract<ServerMessage, { type: T }>>((resolve) => {
+    ws.addEventListener("message", (event) => {
+      const message = JSON.parse(String(event.data)) as ServerMessage;
+      if (message.type === type) resolve(message as Extract<ServerMessage, { type: T }>);
+    });
+  });
+}
+
+/** 等后台命令真的启动，再去停止 */
+async function waitForPids(file: string, count: number) {
+  for (let i = 0; i < 40 && readPids(file).length < count; i++) await Bun.sleep(50);
+  return readPids(file);
+}
+
+async function loadMessages(
+  ws: WebSocket,
+  send: (message: ClientMessage) => void,
+  threadId: string,
+): Promise<ThreadMessage[]> {
+  const loaded = nextMessage(ws, "thread.messages");
+  send({ type: "thread.loadMessages", threadId });
+  return (await loaded).messages;
+}
+
+describe("接入 Codex", () => {
+  test("文字、命令、改文件都能看到，并标明是 Codex 答的", async () => {
+    const server = await startCodex("ok");
+    const { ended } = await startRunningTurn(server, "codex");
+    const end = await within(ended, 3000);
+    expect(end?.type).toBe("turn.completed");
+    expect(end?.thread.provider).toBe("codex");
+    expect(end?.thread.sessionId).toBe("codex-session");
+    expect(end?.message?.meta?.provider).toBe("codex");
+    expect(end?.message?.blocks).toMatchObject([
+      { type: "text", text: "first\n\nsecond" },
+      { type: "tool_call", name: "Bash", input: { command: "date" }, output: "Wed Dec 16", status: "done" },
+      { type: "tool_call", name: "Bash", input: { command: "ls /none" }, output: "No such file", status: "error" },
+      { type: "tool_call", name: "Edit", input: { path: "hello.txt" }, status: "done" },
+      { type: "text", text: "done" },
+    ]);
+    // 配置警告不是失败，也不该混进回复
+    expect(JSON.stringify(end?.message)).not.toContain("harmless config warning");
+  }, 15000);
+
+  test("第二句话续接同一个会话，权限模式对应到 Codex 的沙箱", async () => {
+    const server = await startCodex("ok", { codexModel: "some-model" });
+    const { ws, send, threadId, ended } = await startRunningTurn(server, "codex");
+    await within(ended, 3000);
+    for (const permissionMode of ["plan", "auto"] as const) {
+      const next = turnEnd(ws);
+      send({ type: "message.send", threadId, content: "--again", permissionMode });
+      expect((await within(next, 3000))?.type).toBe("turn.completed");
+    }
+    const [first, second, third] = readList(`${server.pidFile}.codex-args`);
+    expect(first).toContain("--sandbox workspace-write");
+    expect(first).toContain("--model some-model");
+    expect(first).not.toContain("resume");
+    expect(second).toContain("--sandbox read-only");
+    expect(second).toEndWith("resume codex-session -");
+    expect(third).toContain("--approve-for-me");
+    expect(`${first}${second}${third}`).not.toContain("dangerously");
+    // 提示词走标准输入，开头是横线也不会被当成参数
+    expect(readList(`${server.pidFile}.prompts`)[1]).toBe("--again");
+  }, 15000);
+
+  test("点停止：Codex 和它单独启动的命令都停下，且告诉它不能接着做", async () => {
+    const server = await startCodex("hang");
+    const { ws, send, threadId, ended } = await startRunningTurn(server, "codex");
+    const pids = await waitForPids(server.pidFile, 2);
+    expect(pids.filter(isAlive)).toHaveLength(2);
+    send({ type: "turn.cancel", threadId });
+    const end = await within(ended, 2500);
+    expect(end?.type).toBe("turn.completed");
+    expect(end?.message?.content).toBe("partial work");
+    expect(end?.message?.meta).toMatchObject({ cancelled: true, cancelledBy: "user" });
+    expect(await waitUntilDead(pids)).toEqual([]);
+
+    const started = nextMessage(ws, "turn.delta");
+    send({ type: "message.send", threadId, content: "刚才做到哪了" });
+    await within(started, 3000);
+    const prompt = readList(`${server.pidFile}.prompts`)[1];
+    expect(prompt).toStartWith("刚才做到哪了");
+    expect(prompt).toContain("不要接着做");
+    expect(prompt).toContain("partial work");
+  }, 15000);
+
+  test("关掉应用再打开：对话还在，标成应用中断，不自动接着做", async () => {
+    const server = await startCodex("hang");
+    const { threadId } = await startRunningTurn(server, "codex");
+    const pids = await waitForPids(server.pidFile, 2);
+    server.proc.kill("SIGTERM");
+    await server.proc.exited;
+    expect(await waitUntilDead(pids)).toEqual([]);
+
+    const again = await startCodex("hang", { dir: server.dir });
+    const ws = connect(again.port, WEB_ORIGIN);
+    const welcome = nextMessage(ws, "welcome");
+    await opens(ws);
+    const thread = (await welcome).threads[0];
+    expect(thread).toMatchObject({ id: threadId, provider: "codex", status: "idle", sessionId: "codex-session" });
+    const messages = await loadMessages(ws, (m) => ws.send(JSON.stringify(m)), threadId);
+    expect(messages).toHaveLength(2);
+    expect(messages[1]?.content).toBe("partial work");
+    expect(messages[1]?.meta).toMatchObject({ cancelled: true, cancelledBy: "app" });
+    await Bun.sleep(500);
+    expect(readList(`${server.pidFile}.prompts`)).toHaveLength(1);
+  }, 15000);
+});
+
+describe("出错要写明原因和下一步", () => {
+  for (const [name, mode, extra, words] of [
+    ["没登录", "no-login", {}, ["没有登录", "codex login"]],
+    ["没安装", "ok", { codexBin: "/nonexistent/codex" }, ["没有找到 Codex", "安装"]],
+    ["模型不可用", "bad-model", {}, ["x-model", "config.toml"]],
+    ["额度用完", "usage-limit", {}, ["额度", "usage limit"]],
+    ["没有收尾就退出", "truncated", {}, ["没有正常结束"]],
+  ] as const) {
+    test(name, async () => {
+      const server = await startCodex(mode, extra);
+      const { ended } = await startRunningTurn(server, "codex");
+      const end = await within(ended, 3000);
+      expect(end?.type).toBe("turn.error");
+      expect(end?.thread.status).toBe("error");
+      expect(end?.message?.meta?.failed).toBe(true);
+      // 原因要存下来，重开后也看得到
+      for (const word of words) expect(end?.message?.meta?.error).toContain(word);
+      expect(await waitUntilDead(readPids(server.pidFile))).toEqual([]);
+    }, 15000);
+  }
+
+  test("已经输出的内容和错误原因都保留", async () => {
+    const server = await startCodex("usage-limit");
+    const { ended } = await startRunningTurn(server, "codex");
+    const end = await within(ended, 3000);
+    expect(end?.message?.content).toBe("partial work");
+    expect(end?.message?.meta?.error).toContain("额度");
+  }, 15000);
+
+  test("项目文件夹不在了：说文件夹的问题，不说没安装", async () => {
+    const server = await startCodex("ok");
+    const { ws, send, threadId, ended } = await startRunningTurn(server, "codex");
+    await within(ended, 3000);
+    const db = new Database(server.dbPath);
+    db.query("UPDATE projects SET path = '/nonexistent/project'").run();
+    db.close();
+    const next = turnEnd(ws);
+    send({ type: "message.send", threadId, content: "hi" });
+    const end = await within(next, 3000);
+    expect(end?.type).toBe("turn.error");
+    expect(end?.message?.meta?.error).toContain("文件夹不存在");
+  }, 15000);
+});
+
+describe("一个对话固定一个 agent", () => {
+  test("发出第一句话后不能换；不认识的 agent 也拒绝", async () => {
+    const server = await startCodex("ok");
+    const { ws, send, threadId, ended } = await startRunningTurn(server, "codex");
+    await within(ended, 3000);
+    for (const provider of ["claude", "whatever"]) {
+      const error = nextMessage(ws, "error");
+      send({ type: "thread.setProvider", threadId, provider } as ClientMessage);
+      expect((await within(error, 1000))?.message).toBeTruthy();
+    }
+    const db = new Database(server.dbPath);
+    expect(db.query("SELECT provider FROM threads").get()).toEqual({ provider: "codex" });
+    db.close();
+  }, 15000);
+
+  test("升级前的旧对话仍由 Claude 回答", async () => {
+    const server = await startCodex("ok");
+    const { ended } = await startRunningTurn(server);
+    expect((await within(ended, 3000))?.message?.meta?.provider).toBe("claude");
+    server.proc.kill("SIGTERM");
+    await server.proc.exited;
+    const db = new Database(server.dbPath);
+    db.exec("ALTER TABLE threads DROP COLUMN provider");
+    db.close();
+
+    const again = await startCodex("ok", { dir: server.dir });
+    const ws = connect(again.port, WEB_ORIGIN);
+    const welcome = await nextMessage(ws, "welcome");
+    expect(welcome.threads[0]?.provider).toBe("claude");
+  }, 15000);
+});

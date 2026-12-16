@@ -5,6 +5,7 @@ import { mkdirSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type {
+  AgentProvider,
   MessageBlock,
   MessageMeta,
   MessageRole,
@@ -24,6 +25,7 @@ interface ProjectRow {
 interface ThreadRow {
   id: string;
   project_id: string;
+  provider: AgentProvider;
   title: string;
   status: ThreadStatus;
   branch: string | null;
@@ -67,6 +69,7 @@ function mapThread(row: ThreadRow): ThreadSummary {
   return {
     id: row.id,
     projectId: row.project_id,
+    provider: row.provider,
     title: row.title,
     status: row.status,
     branch: row.branch,
@@ -140,6 +143,7 @@ export class Store {
         id TEXT PRIMARY KEY,
         project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
         title TEXT NOT NULL,
+        provider TEXT NOT NULL DEFAULT 'claude',
         status TEXT NOT NULL DEFAULT 'idle',
         branch TEXT,
         session_id TEXT,
@@ -166,6 +170,7 @@ export class Store {
     `);
 
     // 增量无损迁移：兼容从 M2 升级上来的本地 data.db
+    this.ensureColumn("threads", "provider", "TEXT NOT NULL DEFAULT 'claude'");
     this.ensureColumn("threads", "session_id", "TEXT");
     this.ensureColumn("threads", "model", "TEXT");
     this.ensureColumn("messages", "blocks_json", "TEXT");
@@ -253,7 +258,7 @@ export class Store {
   listThreads(): ThreadSummary[] {
     const rows = this.db
       .query<ThreadRow, []>(
-        `SELECT id, project_id, title, status, branch, session_id, model, created_at, updated_at
+        `SELECT id, project_id, provider, title, status, branch, session_id, model, created_at, updated_at
          FROM threads ORDER BY updated_at DESC`,
       )
       .all();
@@ -263,7 +268,7 @@ export class Store {
   listThreadsByProject(projectId: string): ThreadSummary[] {
     const rows = this.db
       .query<ThreadRow, [string]>(
-        `SELECT id, project_id, title, status, branch, session_id, model, created_at, updated_at
+        `SELECT id, project_id, provider, title, status, branch, session_id, model, created_at, updated_at
          FROM threads WHERE project_id = ? ORDER BY updated_at DESC`,
       )
       .all(projectId);
@@ -273,7 +278,7 @@ export class Store {
   getThread(threadId: string): ThreadSummary | null {
     const row = this.db
       .query<ThreadRow, [string]>(
-        `SELECT id, project_id, title, status, branch, session_id, model, created_at, updated_at
+        `SELECT id, project_id, provider, title, status, branch, session_id, model, created_at, updated_at
          FROM threads WHERE id = ?`,
       )
       .get(threadId);
@@ -293,6 +298,7 @@ export class Store {
     const thread: ThreadSummary = {
       id: randomUUID(),
       projectId: project.id,
+      provider: "claude",
       title,
       status: "idle",
       branch,
@@ -304,12 +310,13 @@ export class Store {
 
     this.db
       .query(
-        `INSERT INTO threads (id, project_id, title, status, branch, session_id, model, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO threads (id, project_id, provider, title, status, branch, session_id, model, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         thread.id,
         thread.projectId,
+        thread.provider,
         thread.title,
         thread.status,
         thread.branch,
@@ -338,6 +345,19 @@ export class Store {
       .run(title, now, threadId);
 
     return { ...existing, title, updatedAt: now };
+  }
+
+  /** 选择由谁来做。有消息后就固定，因为另一个 agent 不知道前面聊过什么 */
+  setThreadProvider(threadId: string, provider: AgentProvider): ThreadSummary {
+    const existing = this.getThread(threadId);
+    if (!existing) {
+      throw new Error(`线程不存在: ${threadId}`);
+    }
+    if (this.listMessages(threadId).length > 0) {
+      throw new Error("对话开始后不能更换 agent，请新建一个对话");
+    }
+    this.db.query("UPDATE threads SET provider = ? WHERE id = ?").run(provider, threadId);
+    return { ...existing, provider };
   }
 
   updateThreadRuntime(
