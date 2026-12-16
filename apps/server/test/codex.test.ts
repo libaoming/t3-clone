@@ -1,10 +1,11 @@
 import { Database } from "bun:sqlite";
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { ClientMessage, ServerMessage, ThreadMessage } from "@t3-clone/shared";
 import {
   FAKE_CLAUDE,
   WEB_ORIGIN,
+  cleanUp,
   connect,
   isAlive,
   opens,
@@ -15,6 +16,8 @@ import {
   waitUntilDead,
   within,
 } from "./helpers";
+
+afterEach(cleanUp);
 
 const startCodex = (codexMode: string, extra = {}) =>
   startServer("background", FAKE_CLAUDE, { codexMode, ...extra });
@@ -114,8 +117,13 @@ describe("接入 Codex", () => {
     const pids = await waitForPids(server.pidFile, 3);
     expect(pids.filter(isAlive)).toHaveLength(3);
     send({ type: "turn.cancel", threadId });
-    expect((await within(ended, 3500))?.message?.meta?.cancelledBy).toBe("user");
-    expect(await waitUntilDead(pids)).toEqual([]);
+    const end = await within(ended, 4500);
+    expect(end?.message?.meta?.cancelledBy).toBe("user");
+    // 停止以后冒出来的内容不算
+    expect(end?.message?.content).toBe("partial work");
+    const all = readPids(server.pidFile);
+    expect(all).toHaveLength(4);
+    expect(await waitUntilDead(all)).toEqual([]);
   }, 15000);
 
   for (const provider of ["codex", "claude"] as const) {
@@ -136,6 +144,15 @@ describe("接入 Codex", () => {
       expect(readList(`${server.pidFile}.prompts`)).toHaveLength(1);
     }, 15000);
   }
+
+  test("同一份数据开了第二个服务：不误杀第一个正在做的任务", async () => {
+    const server = await startCodex("hang");
+    await startRunningTurn(server, "codex");
+    const pids = await waitForPids(server.pidFile, 2);
+    await startCodex("hang", { dir: server.dir });
+    await Bun.sleep(300);
+    expect(pids.filter(isAlive)).toEqual(pids);
+  }, 15000);
 
   test("关掉应用再打开：对话还在，标成应用中断，不自动接着做", async () => {
     const server = await startCodex("hang");
@@ -164,7 +181,7 @@ describe("出错要写明原因和下一步", () => {
   for (const [name, mode, extra, words] of [
     ["没登录", "no-login", {}, ["没有登录", "codex login"]],
     ["没安装", "ok", { codexBin: "/nonexistent/codex" }, ["没有找到 Codex", "安装"]],
-    ["模型不可用", "bad-model", {}, ["x-model", "config.toml"]],
+    ["模型不可用", "bad-model", {}, ["gpt-9.9-x", "config.toml"]],
     ["额度用完", "usage-limit", {}, ["额度", "usage limit"]],
     ["登录过期", "expired", {}, ["没有登录", "token expired"]],
     ["只报错、没有收尾事件", "exit-error", {}, ["额度", "usage limit"]],

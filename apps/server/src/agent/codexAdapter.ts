@@ -21,7 +21,7 @@ function explainCodexError(message: string): string {
   if (isLoginError(message)) {
     return `Codex 没有登录，或登录已过期。请在终端运行 codex login，登录后重新发送。${original}`;
   }
-  if (/\bmodel\b[^.]{0,80}(is not supported|does not exist)/i.test(message)) {
+  if (/\bmodel\b[^\n]{0,80}(is not supported|does not exist)/i.test(message)) {
     const where = process.env.T3_CLONE_CODEX_MODEL
       ? "把启动时设置的 T3_CLONE_CODEX_MODEL"
       : "打开 ~/.codex/config.toml，把 model";
@@ -69,11 +69,18 @@ export function spawnCodexTurn(options: AgentRunOptions): AgentRunHandle {
     });
   };
 
+  /** 又开始正常干活，说明之前的连接错误已经恢复 */
+  const clearErrors = () => {
+    lastError = undefined;
+    loginErrors = 0;
+  };
+
   const handleItem = (phase: unknown, item: Record<string, unknown>) => {
     const id = String(item.id);
 
     if (item.type === "agent_message" || item.type === "reasoning") {
       if (phase !== "item.completed" || typeof item.text !== "string" || !item.text) return;
+      clearErrors();
       const text = lastItemType === item.type ? `\n\n${item.text}` : item.text;
       lastItemType = item.type;
       if (item.type === "reasoning") options.onThinkingDelta?.(text);
@@ -83,6 +90,7 @@ export function spawnCodexTurn(options: AgentRunOptions): AgentRunHandle {
 
     const tool = describeTool(item);
     if (!tool) return;
+    clearErrors();
     lastItemType = item.type;
     options.onToolStart?.({ type: "tool_call", id, ...tool, status: "running" });
     if (phase === "item.completed") {

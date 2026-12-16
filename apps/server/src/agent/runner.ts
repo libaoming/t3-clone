@@ -56,6 +56,7 @@ const SHUTDOWN_TIMEOUT_MS = 4000;
  */
 export class AgentRunner {
   private readonly activeRuns = new Map<string, ActiveRun>();
+  private readonly ownerStartedAt = processStartTime(process.pid);
   private stopping = false;
 
   constructor(
@@ -85,11 +86,13 @@ export class AgentRunner {
 
   /**
    * 应用上次被强行杀掉时，agent 可能还在背后干活。重开后要等人点“继续”，所以先结束它们。
-   * 只能在确认没有另一个服务在运行后调用。
+   * 启动它们的服务还在运行时不动，那是另一个窗口正在做的任务。
    */
   killLeftovers() {
-    for (const { pid, startedAt } of this.store.takeAgentProcesses()) {
-      killLeftoverAgent(pid, startedAt);
+    for (const leftover of this.store.listAgentProcesses()) {
+      if (processStartTime(leftover.ownerPid) === leftover.ownerStartedAt) continue;
+      killLeftoverAgent(leftover.pid, leftover.startedAt);
+      this.store.removeAgentProcess(leftover.pid);
     }
   }
 
@@ -155,8 +158,9 @@ export class AgentRunner {
       stderr: "",
     };
 
+    // 点停止以后，agent 收尾时冒出来的内容一律不要
     const appendTextBlock = (kind: "thinking" | "text", delta: string) => {
-      if (!delta) return;
+      if (!delta || run.cancelledBy) return;
       const last = run.blocks[run.blocks.length - 1];
       if (last && last.type === kind) {
         last.text += delta;
@@ -173,6 +177,7 @@ export class AgentRunner {
     };
 
     const upsertToolCall = (toolCall: ToolCallBlock) => {
+      if (run.cancelledBy) return;
       const existing = run.blocks.find(
         (b): b is ToolCallBlock => b.type === "tool_call" && b.id === toolCall.id,
       );
@@ -223,6 +228,7 @@ export class AgentRunner {
       onTextDelta: (delta) => appendTextBlock("text", delta),
       onToolStart: (toolCall) => upsertToolCall(toolCall),
       onToolResult: ({ toolUseId, output, isError }) => {
+        if (run.cancelledBy) return;
         const target = run.blocks.find(
           (b): b is ToolCallBlock => b.type === "tool_call" && b.id === toolUseId,
         );
@@ -259,7 +265,14 @@ export class AgentRunner {
     this.activeRuns.set(threadId, run);
     const { pid } = handle;
     const startedAt = pid ? processStartTime(pid) : null;
-    if (pid && startedAt) this.store.addAgentProcess(pid, startedAt);
+    if (pid && startedAt && this.ownerStartedAt) {
+      this.store.addAgentProcess({
+        pid,
+        startedAt,
+        ownerPid: process.pid,
+        ownerStartedAt: this.ownerStartedAt,
+      });
+    }
 
     run.settled = handle.done
       .then(({ exitCode, signal }) => {

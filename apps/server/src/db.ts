@@ -35,6 +35,14 @@ interface ThreadRow {
   updated_at: string;
 }
 
+/** 正在运行的 agent 进程，以及启动它的服务 */
+export interface AgentProcess {
+  pid: number;
+  startedAt: string;
+  ownerPid: number;
+  ownerStartedAt: string;
+}
+
 interface MessageRow {
   id: string;
   thread_id: string;
@@ -164,7 +172,9 @@ export class Store {
 
       CREATE TABLE IF NOT EXISTS agent_processes (
         pid INTEGER PRIMARY KEY,
-        started_at TEXT NOT NULL
+        started_at TEXT NOT NULL,
+        owner_pid INTEGER NOT NULL,
+        owner_started_at TEXT NOT NULL
       );
 
       CREATE INDEX IF NOT EXISTS idx_threads_project_updated
@@ -195,20 +205,24 @@ export class Store {
   }
 
   /** 记下正在运行的 agent 进程，应用被强杀后重开时用来清理 */
-  addAgentProcess(pid: number, startedAt: string) {
+  addAgentProcess(agent: AgentProcess) {
     this.db
-      .query("INSERT OR REPLACE INTO agent_processes (pid, started_at) VALUES (?, ?)")
-      .run(pid, startedAt);
+      .query(
+        `INSERT OR REPLACE INTO agent_processes (pid, started_at, owner_pid, owner_started_at)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .run(agent.pid, agent.startedAt, agent.ownerPid, agent.ownerStartedAt);
   }
 
   removeAgentProcess(pid: number) {
     this.db.query("DELETE FROM agent_processes WHERE pid = ?").run(pid);
   }
 
-  takeAgentProcesses(): { pid: number; startedAt: string }[] {
+  listAgentProcesses(): AgentProcess[] {
     return this.db
-      .query<{ pid: number; startedAt: string }, []>(
-        "DELETE FROM agent_processes RETURNING pid, started_at AS startedAt",
+      .query<AgentProcess, []>(
+        `SELECT pid, started_at AS startedAt, owner_pid AS ownerPid, owner_started_at AS ownerStartedAt
+         FROM agent_processes`,
       )
       .all();
   }

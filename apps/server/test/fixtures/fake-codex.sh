@@ -3,7 +3,7 @@
 # 行为由 FAKE_CODEX_MODE 决定：
 #   ok（默认）  一段文字、一条成功的命令、一条失败的命令、再一段文字
 #   hang        启动一个单独进程组的命令后挂起，和真 codex 一样
-#   stubborn    同 hang，但 codex 和命令都忽略 SIGTERM，命令还有自己的子进程
+#   stubborn    同 hang，但都忽略 SIGTERM；命令被结束后，codex 会再启动一条新命令
 #   bad-model   模型不可用
 #   no-login    没登录：反复重连，不退出
 #   expired     登录过期：反复重连，报错里没有 missing bearer
@@ -25,8 +25,8 @@ echo '{"type":"turn.started"}'
 
 case "$FAKE_CODEX_MODE" in
   bad-model)
-    echo '{"type":"error","message":"The '"'x-model'"' model is not supported when using Codex with a ChatGPT account."}'
-    echo '{"type":"turn.failed","error":{"message":"The '"'x-model'"' model is not supported when using Codex with a ChatGPT account."}}'
+    echo '{"type":"error","message":"The '"'gpt-9.9-x'"' model is not supported when using Codex with a ChatGPT account."}'
+    echo '{"type":"turn.failed","error":{"message":"The '"'gpt-9.9-x'"' model is not supported when using Codex with a ChatGPT account."}}'
     exit 1
     ;;
   no-login)
@@ -81,6 +81,15 @@ case "$FAKE_CODEX_MODE" in
     # 先记下进程号再输出，测试看到文字时一定能清理
     say item_1 "partial work"
     wait
+    if [ "$FAKE_CODEX_MODE" = stubborn ]; then
+      # 命令被结束后不退出，还再启动一条新命令
+      set -m
+      sleep 30 >/dev/null 2>&1 &
+      echo $! >> "$FAKE_CLAUDE_PIDS"
+      set +m
+      say item_9 "after stop"
+      wait
+    fi
     ;;
   *)
     say item_1 "first"

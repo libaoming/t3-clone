@@ -1,10 +1,11 @@
 import { Database } from "bun:sqlite";
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { ClientMessage, ServerMessage } from "@t3-clone/shared";
 import {
   FAKE_CLAUDE,
   WEB_ORIGIN,
+  cleanUp,
   connect,
   isAlive,
   opens,
@@ -14,6 +15,8 @@ import {
   waitUntilDead,
   within,
 } from "./helpers";
+
+afterEach(cleanUp);
 
 describe("来源校验", () => {
   test("拒绝外部网页的 WebSocket 连接", async () => {

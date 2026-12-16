@@ -1,4 +1,3 @@
-import { afterEach } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import os from "node:os";
@@ -13,9 +12,10 @@ export const WEB_ORIGIN = "http://127.0.0.1:5173";
 const running: Bun.Subprocess[] = [];
 const pidFiles: string[] = [];
 
-afterEach(() => {
+/** 每个测试文件都要自己登记 afterEach(cleanUp)，写在这里只对第一个文件生效 */
+export function cleanUp() {
   for (const proc of running.splice(0)) proc.kill("SIGKILL");
-  // 测试失败时也不残留假 claude 的进程
+  // 测试失败时也不残留假 agent 的进程
   for (const file of pidFiles.splice(0)) {
     for (const pid of readPids(file)) {
       try {
@@ -25,7 +25,7 @@ afterEach(() => {
       }
     }
   }
-});
+}
 
 export function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
