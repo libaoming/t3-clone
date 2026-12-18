@@ -14,7 +14,10 @@ export interface ProjectSummary {
 
 export type ThreadStatus = "idle" | "running" | "error";
 
-export type PermissionMode = "plan" | "acceptEdits" | "auto";
+/** 权限模式。每个对话各记一份，新对话默认 acceptEdits */
+export const PERMISSION_MODES = ["plan", "acceptEdits", "auto"] as const;
+export type PermissionMode = (typeof PERMISSION_MODES)[number];
+export const DEFAULT_PERMISSION_MODE: PermissionMode = "acceptEdits";
 
 /** 干活的 agent。一个对话发出第一句话后固定用一个 */
 export const AGENT_PROVIDERS = ["claude", "codex"] as const;
@@ -28,6 +31,8 @@ export interface ThreadSummary {
   id: string;
   projectId: string;
   provider: AgentProvider;
+  /** 下一句话按这个模式跑。重开应用后保留 */
+  permissionMode: PermissionMode;
   title: string;
   status: ThreadStatus;
   branch: string | null;
@@ -99,6 +104,8 @@ export type ClientMessage =
   | { type: "thread.create"; projectId: string; title?: string }
   /** 只能在对话还没有消息时使用 */
   | { type: "thread.setProvider"; threadId: string; provider: AgentProvider }
+  /** 随时可改，从下一句话起生效 */
+  | { type: "thread.setPermissionMode"; threadId: string; permissionMode: PermissionMode }
   | { type: "thread.rename"; threadId: string; title: string }
   | { type: "thread.delete"; threadId: string }
   | { type: "thread.loadMessages"; threadId: string }
@@ -106,6 +113,7 @@ export type ClientMessage =
       type: "message.send";
       threadId: string;
       content: string;
+      /** 带了就先存进对话；不带就用对话里存的 */
       permissionMode?: PermissionMode;
     }
   | { type: "turn.cancel"; threadId: string };

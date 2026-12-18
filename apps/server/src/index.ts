@@ -2,6 +2,7 @@ import http from "node:http";
 import { WebSocketServer, type WebSocket } from "ws";
 import {
   AGENT_PROVIDERS,
+  PERMISSION_MODES,
   type ClientMessage,
   type ServerHealth,
   type ServerMessage,
@@ -182,6 +183,16 @@ wss.on("connection", (ws) => {
           break;
         }
 
+        case "thread.setPermissionMode": {
+          // 正在跑的这一轮已经按原来的模式启动，改了界面会和实际不一致
+          if (runner.isRunning(command.threadId)) {
+            throw new Error("正在执行，等这一轮结束后再改权限模式");
+          }
+          const thread = store.setThreadPermissionMode(command.threadId, command.permissionMode);
+          broadcast({ type: "thread.updated", thread });
+          break;
+        }
+
         case "thread.rename": {
           const thread = store.renameThread(command.threadId, command.title);
           broadcast({ type: "thread.updated", thread });
@@ -215,18 +226,25 @@ wss.on("connection", (ws) => {
             });
             break;
           }
-          const { message, thread } = store.appendMessage(
-            command.threadId,
-            "user",
-            command.content,
-          );
+          // 不认识的模式先拒绝；消息存下来以后才存模式，消息没发出去模式也不变
+          if (
+            command.permissionMode !== undefined &&
+            !PERMISSION_MODES.includes(command.permissionMode)
+          ) {
+            throw new Error(`不支持的权限模式: ${String(command.permissionMode)}`);
+          }
+          const appended = store.appendMessage(command.threadId, "user", command.content);
+          const { message } = appended;
+          const thread =
+            command.permissionMode !== undefined
+              ? store.setThreadPermissionMode(command.threadId, command.permissionMode)
+              : appended.thread;
           broadcast({ type: "message.created", message, thread });
 
           // 启动这个对话选定的本机 agent
           runner.startTurn({
             threadId: command.threadId,
             prompt: message.content,
-            permissionMode: command.permissionMode,
           });
           break;
         }

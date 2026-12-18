@@ -12,8 +12,10 @@ import type {
   ProjectSummary,
   ThreadMessage,
   ThreadStatus,
+  PermissionMode,
   ThreadSummary,
 } from "@t3-clone/shared";
+import { DEFAULT_PERMISSION_MODE, PERMISSION_MODES } from "@t3-clone/shared";
 
 interface ProjectRow {
   id: string;
@@ -26,6 +28,7 @@ interface ThreadRow {
   id: string;
   project_id: string;
   provider: AgentProvider;
+  permission_mode: PermissionMode;
   title: string;
   status: ThreadStatus;
   branch: string | null;
@@ -78,6 +81,7 @@ function mapThread(row: ThreadRow): ThreadSummary {
     id: row.id,
     projectId: row.project_id,
     provider: row.provider,
+    permissionMode: row.permission_mode,
     title: row.title,
     status: row.status,
     branch: row.branch,
@@ -152,6 +156,7 @@ export class Store {
         project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
         title TEXT NOT NULL,
         provider TEXT NOT NULL DEFAULT 'claude',
+        permission_mode TEXT NOT NULL DEFAULT 'acceptEdits',
         status TEXT NOT NULL DEFAULT 'idle',
         branch TEXT,
         session_id TEXT,
@@ -186,6 +191,7 @@ export class Store {
 
     // 增量无损迁移：兼容从 M2 升级上来的本地 data.db
     this.ensureColumn("threads", "provider", "TEXT NOT NULL DEFAULT 'claude'");
+    this.ensureColumn("threads", "permission_mode", "TEXT NOT NULL DEFAULT 'acceptEdits'");
     this.ensureColumn("threads", "session_id", "TEXT");
     this.ensureColumn("threads", "model", "TEXT");
     this.ensureColumn("messages", "blocks_json", "TEXT");
@@ -296,7 +302,7 @@ export class Store {
   listThreads(): ThreadSummary[] {
     const rows = this.db
       .query<ThreadRow, []>(
-        `SELECT id, project_id, provider, title, status, branch, session_id, model, created_at, updated_at
+        `SELECT id, project_id, provider, permission_mode, title, status, branch, session_id, model, created_at, updated_at
          FROM threads ORDER BY updated_at DESC`,
       )
       .all();
@@ -306,7 +312,7 @@ export class Store {
   listThreadsByProject(projectId: string): ThreadSummary[] {
     const rows = this.db
       .query<ThreadRow, [string]>(
-        `SELECT id, project_id, provider, title, status, branch, session_id, model, created_at, updated_at
+        `SELECT id, project_id, provider, permission_mode, title, status, branch, session_id, model, created_at, updated_at
          FROM threads WHERE project_id = ? ORDER BY updated_at DESC`,
       )
       .all(projectId);
@@ -316,7 +322,7 @@ export class Store {
   getThread(threadId: string): ThreadSummary | null {
     const row = this.db
       .query<ThreadRow, [string]>(
-        `SELECT id, project_id, provider, title, status, branch, session_id, model, created_at, updated_at
+        `SELECT id, project_id, provider, permission_mode, title, status, branch, session_id, model, created_at, updated_at
          FROM threads WHERE id = ?`,
       )
       .get(threadId);
@@ -337,6 +343,7 @@ export class Store {
       id: randomUUID(),
       projectId: project.id,
       provider: "claude",
+      permissionMode: DEFAULT_PERMISSION_MODE,
       title,
       status: "idle",
       branch,
@@ -348,13 +355,14 @@ export class Store {
 
     this.db
       .query(
-        `INSERT INTO threads (id, project_id, provider, title, status, branch, session_id, model, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO threads (id, project_id, provider, permission_mode, title, status, branch, session_id, model, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         thread.id,
         thread.projectId,
         thread.provider,
+        thread.permissionMode,
         thread.title,
         thread.status,
         thread.branch,
@@ -396,6 +404,21 @@ export class Store {
     }
     this.db.query("UPDATE threads SET provider = ? WHERE id = ?").run(provider, threadId);
     return { ...existing, provider };
+  }
+
+  /** 记下这个对话的权限模式，从下一句话起生效 */
+  setThreadPermissionMode(threadId: string, permissionMode: PermissionMode): ThreadSummary {
+    if (!PERMISSION_MODES.includes(permissionMode)) {
+      throw new Error(`不支持的权限模式: ${String(permissionMode)}`);
+    }
+    const existing = this.getThread(threadId);
+    if (!existing) {
+      throw new Error(`线程不存在: ${threadId}`);
+    }
+    this.db
+      .query("UPDATE threads SET permission_mode = ? WHERE id = ?")
+      .run(permissionMode, threadId);
+    return { ...existing, permissionMode };
   }
 
   updateThreadRuntime(

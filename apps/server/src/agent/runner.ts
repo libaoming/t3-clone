@@ -5,7 +5,6 @@ import {
   type AgentProvider,
   type MessageBlock,
   type MessageMeta,
-  type PermissionMode,
   type ServerMessage,
   type ToolCallBlock,
 } from "@t3-clone/shared";
@@ -113,13 +112,9 @@ export class AgentRunner {
     ]);
   }
 
-  startTurn(params: {
-    threadId: string;
-    prompt: string;
-    permissionMode?: PermissionMode;
-  }) {
+  /** 按对话里存的权限模式跑 */
+  startTurn(params: { threadId: string; prompt: string }) {
     const { threadId, prompt } = params;
-    const permissionMode: PermissionMode = params.permissionMode ?? "acceptEdits";
 
     if (this.stopping) {
       throw new Error("服务正在关闭，无法开始新的回合");
@@ -132,6 +127,7 @@ export class AgentRunner {
     if (!thread) {
       throw new Error(`线程不存在: ${threadId}`);
     }
+    const { permissionMode } = thread;
     const project = this.store.getProject(thread.projectId);
     if (!project) {
       throw new Error(`所属项目不存在: ${thread.projectId}`);
