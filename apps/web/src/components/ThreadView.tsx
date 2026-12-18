@@ -35,11 +35,11 @@ interface ThreadViewProps {
   connected: boolean;
   onCreateThread: (projectId: string) => void;
   onSetProvider: (threadId: string, provider: AgentProvider) => void;
-  onSendMessage: (
+  onSetPermissionMode: (
     threadId: string,
-    content: string,
     permissionMode: PermissionMode,
   ) => void;
+  onSendMessage: (threadId: string, content: string) => void;
   onCancelTurn: (threadId: string) => void;
 }
 
@@ -67,12 +67,11 @@ export function ThreadView({
   connected,
   onCreateThread,
   onSetProvider,
+  onSetPermissionMode,
   onSendMessage,
   onCancelTurn,
 }: ThreadViewProps) {
   const [draft, setDraft] = useState("");
-  const [permissionMode, setPermissionMode] =
-    useState<PermissionMode>("acceptEdits");
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
 
   const isRunning = thread?.status === "running" || Boolean(streamingTurn);
@@ -84,7 +83,7 @@ export function ThreadView({
 
   const handleSubmit = () => {
     if (!thread || !draft.trim() || !connected || isBusy) return;
-    onSendMessage(thread.id, draft.trim(), permissionMode);
+    onSendMessage(thread.id, draft.trim());
     setDraft("");
   };
 
@@ -367,9 +366,7 @@ export function ThreadView({
                 <button
                   type="button"
                   disabled={!connected}
-                  onClick={() =>
-                    onSendMessage(thread.id, RESUME_PROMPT, permissionMode)
-                  }
+                  onClick={() => onSendMessage(thread.id, RESUME_PROMPT)}
                   className="shrink-0 rounded-lg bg-indigo-500 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500"
                 >
                   继续
@@ -390,22 +387,26 @@ export function ThreadView({
               <Shield className="h-3.5 w-3.5 text-zinc-500" />
               <span className="text-zinc-500">权限模式：</span>
               <div className="flex gap-1">
-                {permissionOptions.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => setPermissionMode(opt.value)}
-                    title={opt.hint}
-                    className={`rounded-md px-2 py-0.5 transition ${
-                      permissionMode === opt.value
-                        ? "bg-indigo-500/20 text-indigo-200 ring-1 ring-indigo-500/40"
-                        : "bg-zinc-900 text-zinc-400 hover:text-zinc-200"
-                    } disabled:opacity-50`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+                {permissionOptions.map((opt) => {
+                  const selected = thread.permissionMode === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={selected}
+                      disabled={!connected || isBusy}
+                      onClick={() => onSetPermissionMode(thread.id, opt.value)}
+                      title={opt.hint}
+                      className={`rounded-md px-2 py-0.5 transition ${
+                        selected
+                          ? "bg-indigo-500/20 text-indigo-200 ring-1 ring-indigo-500/40"
+                          : "bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+                      } disabled:opacity-50`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

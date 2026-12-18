@@ -545,17 +545,22 @@ export function App() {
           onSetProvider={(threadId: string, provider: AgentProvider) => {
             sendCommand({ type: "thread.setProvider", threadId, provider });
           }}
-          onSendMessage={(
+          onSetPermissionMode={(
             threadId: string,
-            content: string,
             permissionMode: PermissionMode,
           ) => {
+            sendCommand({
+              type: "thread.setPermissionMode",
+              threadId,
+              permissionMode,
+            });
+          }}
+          onSendMessage={(threadId: string, content: string) => {
             if (
               sendCommand({
                 type: "message.send",
                 threadId,
                 content,
-                permissionMode,
               })
             ) {
               setPendingSendByThread((prev) => ({ ...prev, [threadId]: true }));
